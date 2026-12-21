@@ -17,7 +17,12 @@ const TZ = 'Asia/Taipei';
 const app = express();
 app.set('trust proxy', 1);
 
-if (!process.env.SESSION_SECRET) console.warn('⚠ 尚未設定 SESSION_SECRET，請在 .env 設定一組長的隨機字串');
+if (!process.env.SESSION_SECRET) {
+  // 沒設定就用隨機金鑰，避免用到公開的預設值（缺點：重啟後所有人要重新登入）
+  process.env.SESSION_SECRET = crypto.randomBytes(32).toString('hex');
+  console.warn('⚠ 尚未設定 SESSION_SECRET，暫時使用隨機金鑰。請在環境變數設定一組長的隨機字串');
+}
+if (process.env.RENDER && !process.env.DB_FILE) console.warn('⚠ 資料庫沒有放在永久磁碟上（未設定 DB_FILE），重新部署後訂單和商品會消失！');
 if (!process.env.ADMIN_PASSWORD) console.warn('⚠ 尚未設定 ADMIN_PASSWORD，後台無法登入');
 
 // LINE webhook 需要原始 body 驗證簽章，要放在 json parser 之前
@@ -38,7 +43,7 @@ app.get('/healthz', (req, res) => res.type('text').send('ok'));
 app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: false }));
 app.use(cookieSession({
-  name: 'ls', keys: [process.env.SESSION_SECRET || 'dev-only-change-me'],
+  name: 'ls', keys: [process.env.SESSION_SECRET],
   maxAge: 30 * 864e5, sameSite: 'lax', httpOnly: true,
   secure: (process.env.BASE_URL || process.env.RENDER_EXTERNAL_URL || '').startsWith('https://'),
 }));
