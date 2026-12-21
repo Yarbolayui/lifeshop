@@ -54,7 +54,8 @@ async function api(url,opt={}){const r=await fetch(url,{...opt,headers:{'Content
 function render(){
   cart=cart.filter(x=>item(x.id));save();
   const n=cart.reduce((s,x)=>s+x.qty,0),sub=cart.reduce((s,x)=>s+x.qty*item(x.id).price,0);
-  const head=`<header class="hero"><div class="by">${esc(L.seller)}</div><h1>${esc(L.title)}</h1>${L.note?`<p>${esc(L.note)}</p>`:''}</header>`;
+  const head=`<header class="hero" id="hero"><div class="by">${esc(L.seller)}</div><h1>${esc(L.title)}</h1>${L.note?`<p>${esc(L.note)}</p>`:''}</header>`;
+  const paint=()=>{const h=$('#hero');if(h)heroBg(h,L.banner,L.bannerText)};setTimeout(paint);
   if(view=='home'){
     $('#app').innerHTML=head+`<div class="grid">${L.items.map(i=>`<article class="pc">${img(i)}<div><h3>${esc(i.title)}</h3><span class="pr">${money(i.price)}</span><button class="dark" data-open="${i.id}">${i.specs.length?'選擇規格':'加入購物車'}</button></div></article>`).join('')||'<p class="mute">目前沒有商品</p>'}</div>
       ${n?`<div class="bar"><b>${n} 件・${money(sub)}</b><button class="pri" data-view="checkout">去結帳</button></div>`:''}`;
@@ -84,6 +85,7 @@ function render(){
       <button class="pri" style="width:100%" id="go">送出訂單</button></form></div>`;
   }
 }
+const heroBg=(el,url,showText)=>{el.classList.toggle('pic',!!url);el.classList.toggle('notext',!!url&&!showText);el.style.backgroundImage=url?`linear-gradient(rgba(0,0,0,.05),rgba(0,0,0,${showText?.6:0})),url("${url}")`:''};
 function keep(){for(const k of ['sn','si','ad','mt','nm','ph','nt']){const e=$('#'+k);if(e)co[k]=e.value}}
 function openItem(id){
   const i=item(id);let sp=i.specs[0]||'',q=1;

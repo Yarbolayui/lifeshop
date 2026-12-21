@@ -97,6 +97,7 @@ const route=()=>(location.hash.slice(1)||'home');
 function prodById(id){return D.products.find(p=>p.id==id)}
 
 function renderHead(){
+  heroBg($('.hero'),D.shop.banner,D.shop.bannerText!==false);
   const s=D.shop;document.title=s.name;$('#shopName').textContent=s.name;$('#tagline').textContent=s.tagline;$('#sub').textContent=s.sub;
   $('#who').innerHTML=D.user?`${D.user.picture?`<img src="${esc(D.user.picture)}" alt="">`:''}<span>${esc(D.user.name)}</span>`:'';
   const m=D.marquee,msgs=(m.text||'').split('\n').map(x=>x.trim()).filter(Boolean),txt=msgs.join('　　｜　　');
@@ -200,6 +201,7 @@ function payBox(o){
     <label for="ref${esc(o.id)}">匯款後，填你的帳號後五碼</label>
     <div class="row"><input id="ref${esc(o.id)}" inputmode="numeric" pattern="[0-9]{5}" maxlength="5" required placeholder="12345"><button class="pri" style="flex:none">我已匯款</button></div></form>`;
 }
+const heroBg=(el,url,showText)=>{el.classList.toggle('pic',!!url);el.classList.toggle('notext',!!url&&!showText);el.style.backgroundImage=url?`linear-gradient(rgba(0,0,0,.05),rgba(0,0,0,${showText?.6:0})),url("${url}")`:''};
 const shipFee=(sub,opt)=>opt.key=='meet'?0:D.shop.freeShipOver>0&&sub>=D.shop.freeShipOver?0:opt.fee;
 
 function openProduct(id){

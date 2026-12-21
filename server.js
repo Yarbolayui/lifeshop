@@ -394,7 +394,7 @@ A.put('/settings/:key', (req, res) => {
   const k = req.params.key, b = req.body || {}, cur = getSetting(k);
   if (!SETTING_KEYS.includes(k)) return bad(res, '未知設定', 404);
   let v;
-  if (k === 'shop') v = { name: str(b.name, 30) || cur.name, tagline: str(b.tagline, 40), sub: str(b.sub, 60), shipFee: Math.max(0, int(b.shipFee) || 0), freeShipOver: Math.max(0, int(b.freeShipOver) || 0), cutoff: /^\d{2}:\d{2}$/.test(b.cutoff) ? b.cutoff : cur.cutoff };
+  if (k === 'shop') v = { name: str(b.name, 30) || cur.name, tagline: str(b.tagline, 40), sub: str(b.sub, 60), shipFee: Math.max(0, int(b.shipFee) || 0), freeShipOver: Math.max(0, int(b.freeShipOver) || 0), cutoff: /^\d{2}:\d{2}$/.test(b.cutoff) ? b.cutoff : cur.cutoff, banner: /^\/uploads\/[a-f0-9]+\.(jpg|png|webp|gif)$/.test(b.banner || '') ? b.banner : '', bannerText: b.bannerText !== false };
   if (k === 'announcement') v = { on: !!b.on, title: str(b.title, 40), body: str(b.body, 3000) };
   if (k === 'marquee') v = { on: !!b.on, text: str(b.text, 1000), speed: ['慢', '中', '快'].includes(b.speed) ? b.speed : '中' };
   if (k === 'pay') {

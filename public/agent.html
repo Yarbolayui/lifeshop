@@ -185,7 +185,11 @@ async function render(){
     const p=ME.settings;
     const fee=(id,val)=>`<label for="${id}">運費</label><input id="${id}" type="number" min="0" value="${val}" style="max-width:160px">`;
     v.innerHTML=`<form id="pyf">
-      <div class="box"><b>商店名稱</b><label for="shopName">客人在商店頁看到的名稱（留空就用你的代理名稱）</label><input id="shopName" maxlength="30" value="${esc(p.shop_name)}"></div>
+      <div class="box"><b>商店名稱</b><label for="shopName">客人在商店頁看到的名稱（留空就用你的代理名稱）</label><input id="shopName" maxlength="30" value="${esc(p.shop_name)}">
+        <label style="margin-top:12px">商店頁橫幅圖片（取代橘色區塊，所有連結共用）</label><div class="bannerbox"><div class="prev" id="bnPrev" data-url="${esc(p.banner)}" style="${p.banner?`background-image:url('${esc(p.banner)}');border-style:solid`:''}">${p.banner?'':'尚未設定，會顯示橘色底'}</div>
+        <div class="row wrap"><input type="file" id="bnFile" accept="image/*" aria-label="上傳橫幅圖片" style="flex:1 1 200px"><button type="button" id="bnDel">移除圖片</button></div>
+        <label class="chk"><input type="checkbox" id="bnText" ${p.bannerText!==false?'checked':''}> 在圖片上顯示標題文字（圖片本身已經有字的話就取消勾選）</label>
+        <p class="mute" style="margin:0">建議用橫式圖片（16:9，例如 1600×900），會自動壓縮。</p></div></div>
       <div class="box"><b>7-11 取貨</b>${chk('cvsOn',p.cvs.on,'開放 7-11 取貨')}${fee('cvsFee',p.cvs.fee)}<label>付款方式</label>${chk('cvsCod',p.cvs.cod,'取貨付款')}${chk('cvsTr',p.cvs.transfer,'銀行匯款')}
         <p class="mute">客人會填門市名稱和店號，你用 7-11 交貨便（賣貨便 App 或 ibon）寄出。</p></div>
       <div class="box"><b>宅配到府</b>${chk('homeOn',p.home.on,'開放宅配')}${fee('homeFee',p.home.fee)}<label>付款方式</label>${chk('homeCod',p.home.cod,'貨到付款')}${chk('homeTr',p.home.transfer,'銀行匯款')}</div>
@@ -274,6 +278,7 @@ $('#tabs').addEventListener('click',e=>{const b=e.target.closest('button');if(!b
 $('#v').addEventListener('click',async e=>{
   const b=e.target.closest('button');if(!b)return;
   try{
+    if(b.id=='bnDel'){const p=$('#bnPrev');p.dataset.url='';p.style.backgroundImage='';p.style.borderStyle='';p.textContent='已移除，儲存後恢復橘色底';return}
     if(b.dataset.go){tab=b.dataset.go;render()}
     if(b.dataset.copy!=null){try{await navigator.clipboard.writeText(b.dataset.copy);toast('已複製')}catch{toast('請長按文字自行複製')}}
     if(b.id=='newLink')linkEditor(null);
@@ -292,14 +297,15 @@ $('#v').addEventListener('click',async e=>{
     if(b.id=='unbind'){await post('/me/line/unbind');ME=await api('/me');toast('已解除綁定');render()}
   }catch(err){toast(err.message);b.disabled=false}
 });
-$('#v').addEventListener('change',e=>{const t=e.target;if(t.id=='scope'){scope=t.value;render()}if(t.id=='of'){ofilter=t.value;render()}});
+$('#v').addEventListener('change',async e=>{const t=e.target;
+  if(t.id=='bnFile'&&t.files[0]){toast('圖片處理中…');try{const blob=await shrink(t.files[0],1600,.82);const fd=new FormData();fd.append('image',blob,'banner.jpg');const r=await api('/upload',{method:'POST',body:fd});const p=$('#bnPrev');p.dataset.url=r.url;p.style.backgroundImage=`url('${r.url}')`;p.style.borderStyle='solid';p.textContent='';toast('圖片已上傳，記得按「儲存收款設定」')}catch(err){toast(err.message)}}if(t.id=='scope'){scope=t.value;render()}if(t.id=='of'){ofilter=t.value;render()}});
 $('#v').addEventListener('submit',async e=>{
   e.preventDefault();const f=e.target;
   try{
     if(f.id=='addf'){await post('/team',{name:$('#nName').value.trim(),username:$('#nUser').value.trim(),password:$('#nPw').value});toast('下線已新增，記得幫他設定拿貨價');render()}
     if(f.id=='pwf'){await put('/me/password',{old:$('#oldPw').value,password:$('#newPw').value});f.reset();toast('密碼已修改')}
     if(f.id=='pyf'){const g=id=>$('#'+id).checked,n=id=>+$('#'+id).value;
-      const r=await put('/me/settings',{shop_name:$('#shopName').value,cvs:{on:g('cvsOn'),fee:n('cvsFee'),cod:g('cvsCod'),transfer:g('cvsTr')},home:{on:g('homeOn'),fee:n('homeFee'),cod:g('homeCod'),transfer:g('homeTr')},
+      const r=await put('/me/settings',{shop_name:$('#shopName').value,banner:$('#bnPrev').dataset.url||'',bannerText:$('#bnText').checked,cvs:{on:g('cvsOn'),fee:n('cvsFee'),cod:g('cvsCod'),transfer:g('cvsTr')},home:{on:g('homeOn'),fee:n('homeFee'),cod:g('homeCod'),transfer:g('homeTr')},
         meet:{on:g('meetOn'),cash:g('meetCash'),transfer:g('meetTr'),places:$('#meetPlaces').value},bank:{code:$('#bCode').value,name:$('#bName').value,account:$('#bAcc').value,holder:$('#bHolder').value},transferDays:n('tDays')});
       ME.settings=r.value;toast('收款設定已儲存')}
   }catch(err){toast(err.message)}

@@ -230,6 +230,10 @@ async function render(){
       <div style="grid-column:1/-1"><label for="sSub">首頁副標</label><input id="sSub" maxlength="60" value="${esc(s.sub)}"></div>
       <div><label for="sFree">滿多少免運（0 = 不免運，各配送方式的運費在「付款與配送」設定）</label><input id="sFree" type="number" min="0" value="${s.freeShipOver}"></div>
       <div><label for="sCut">每日出貨截止時間</label><input id="sCut" type="time" value="${esc(s.cutoff)}"></div>
+      <div style="grid-column:1/-1"><label>首頁橫幅圖片（取代橘色區塊）</label><div class="bannerbox"><div class="prev" id="bnPrev" data-url="${esc(s.banner)}" style="${s.banner?`background-image:url('${esc(s.banner)}');border-style:solid`:''}">${s.banner?'':'尚未設定，會顯示橘色底'}</div>
+        <div class="row wrap"><input type="file" id="bnFile" accept="image/*" aria-label="上傳橫幅圖片" style="flex:1 1 200px"><button type="button" id="bnDel">移除圖片</button></div>
+        <label class="chk"><input type="checkbox" id="bnText" ${s.bannerText!==false?'checked':''}> 在圖片上顯示標題文字（圖片本身已經有字的話就取消勾選）</label>
+        <p class="mute" style="margin:0">建議用橫式圖片（16:9，例如 1600×900），會自動壓縮。</p></div></div>
       </div><button class="pri" style="margin-top:14px">儲存</button></form>`;
   }else if(tab=='line'){
     const c=settings.line,e=settings.env,logs=await api('/line-log');
@@ -250,6 +254,7 @@ $('#atabs').addEventListener('click',e=>{const b=e.target.closest('button');if(!
 $('#av').addEventListener('click',async e=>{
   const b=e.target.closest('button');if(!b)return;
   try{
+  if(b.id=='bnDel'){const p=$('#bnPrev');p.dataset.url='';p.style.backgroundImage='';p.style.borderStyle='';p.textContent='已移除，按「儲存」後恢復橘色底';return}
   if(b.id=='readAll'){await post('/notices/read');render()}
   if(b.id=='sync'){b.disabled=true;const r=await post('/tracking/sync');toast(r.busy?'同步進行中，請稍候':`已更新 ${r.updated} 筆貨態${r.errors?.length?`，${r.errors.length} 筆查詢失敗`:''}`);render()}
   if(b.id=='imp'){const fd=new FormData();const f=$('#csvF').files[0];if(f)fd.append('file',f);else fd.append('text',$('#csvT').value);
@@ -276,6 +281,7 @@ $('#av').addEventListener('change',async e=>{
   if(t.id=='of'){ofilter=t.value;render()}
   if(t.id=='oq'){oq=t.value.trim();render()}
   if(t.id=='csvF'&&t.files[0])$('#csvT').value='';
+  if(t.id=='bnFile'&&t.files[0]){toast('圖片處理中…');try{const blob=await shrink(t.files[0],1600,.82);const fd=new FormData();fd.append('image',blob,'banner.jpg');const r=await api('/upload',{method:'POST',body:fd});const p=$('#bnPrev');p.dataset.url=r.url;p.style.backgroundImage=`url('${r.url}')`;p.style.borderStyle='solid';p.textContent='';toast('圖片已上傳，記得按「儲存」')}catch(err){toast(err.message)}}
   if(t.id=='pImg'&&t.files[0]){
     const f=t.files[0];toast('圖片處理中…');
     try{
@@ -298,7 +304,7 @@ $('#av').addEventListener('submit',async e=>{
   if(f.id=='cAdd'){await post('/categories',{name:$('#cNew').value});toast('已新增分類');render()}
   if(f.id=='mf'){settings.marquee=(await put('/settings/marquee',{on:$('#mOn').checked,text:$('#mText').value,speed:$('#mSpd').value})).value;toast('跑馬燈已更新')}
   if(f.id=='af'){settings.announcement=(await put('/settings/announcement',{on:$('#aOn').checked,title:$('#aTitle').value,body:$('#aBody').value})).value;toast('公告已更新')}
-  if(f.id=='sf'){settings.shop=(await put('/settings/shop',{name:$('#sName').value,tagline:$('#sTag').value,sub:$('#sSub').value,freeShipOver:+$('#sFree').value,cutoff:$('#sCut').value})).value;$('#shopName').textContent=settings.shop.name+' 後台';toast('商店設定已儲存')}
+  if(f.id=='sf'){settings.shop=(await put('/settings/shop',{name:$('#sName').value,tagline:$('#sTag').value,sub:$('#sSub').value,freeShipOver:+$('#sFree').value,cutoff:$('#sCut').value,banner:$('#bnPrev').dataset.url||'',bannerText:$('#bnText').checked})).value;$('#shopName').textContent=settings.shop.name+' 後台';toast('商店設定已儲存')}
   if(f.id=='pyf'){const g=id=>$('#'+id).checked,n=id=>+$('#'+id).value;
     settings.pay=(await put('/settings/pay',{cvs:{on:g('cvsOn'),fee:n('cvsFee'),cod:g('cvsCod'),transfer:g('cvsTr')},home:{on:g('homeOn'),fee:n('homeFee'),cod:g('homeCod'),transfer:g('homeTr')},
       meet:{on:g('meetOn'),cash:g('meetCash'),transfer:g('meetTr'),places:$('#meetPlaces').value,note:$('#meetNote').value},
