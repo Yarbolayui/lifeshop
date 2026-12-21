@@ -10,7 +10,10 @@ if (Test-Path '.env') {
   $m = Select-String -Path '.env' -Pattern '^PORT=(\d+)' | Select-Object -First 1
   if ($m) { $port = $m.Matches[0].Groups[1].Value }
 }
-Write-Host "網站啟動中 ... 前台 http://localhost:$port   後台 http://localhost:$port/admin" -ForegroundColor Cyan
+Write-Host "網站啟動中 ..." -ForegroundColor Cyan
+Write-Host "  前台：      http://localhost:$port" -ForegroundColor Cyan
+Write-Host "  主後台：    http://localhost:$port/admin" -ForegroundColor Cyan
+Write-Host "  代理後台：  http://localhost:$port/agent   （總部帳號 admin，密碼同後台密碼）" -ForegroundColor Cyan
 Write-Host '關掉這個視窗，網站就會停止。' -ForegroundColor Yellow
 Start-Process cmd -ArgumentList "/c timeout /t 3 /nobreak >nul & start http://localhost:$port" -WindowStyle Hidden
 & node server.js
