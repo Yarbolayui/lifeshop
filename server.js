@@ -575,6 +575,6 @@ agentSys = require('./lib/agents')(app, { db, line, upload, money, tpe, str, int
 app.get('/admin', (req, res) => res.sendFile(path.join(__dirname, 'public', 'admin.html')));
 
 app.listen(PORT, () => {
-  console.log(`商店已啟動：http://localhost:${PORT}  後台：http://localhost:${PORT}/admin  代理後台：http://localhost:${PORT}/agent（總部帳號 admin）`);
+  console.log(`商店已啟動：代理後台 http://localhost:${PORT}/agent（總部帳號 admin）  網站首頁 http://localhost:${PORT}${process.env.MAIN_STORE === '1' ? '（主商店模式）' : '（顯示總部指定的商店頁）'}`);
   console.log(`物流模式：${lg.provider()}，貨態每 ${SYNC_MIN} 分鐘同步一次；LINE Login：${line.loginEnabled() ? '已設定' : DEV_LOGIN() ? '測試登入' : '未設定'}`);
 });

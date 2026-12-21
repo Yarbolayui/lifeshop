@@ -11,10 +11,9 @@ if (Test-Path '.env') {
   if ($m) { $port = $m.Matches[0].Groups[1].Value }
 }
 Write-Host "網站啟動中 ..." -ForegroundColor Cyan
-Write-Host "  前台：      http://localhost:$port" -ForegroundColor Cyan
-Write-Host "  主後台：    http://localhost:$port/admin" -ForegroundColor Cyan
 Write-Host "  代理後台：  http://localhost:$port/agent   （總部帳號 admin，密碼同後台密碼）" -ForegroundColor Cyan
+Write-Host "  網站首頁：  http://localhost:$port   （顯示總部設為首頁的商店頁）" -ForegroundColor Cyan
 Write-Host '關掉這個視窗，網站就會停止。' -ForegroundColor Yellow
-Start-Process cmd -ArgumentList "/c timeout /t 3 /nobreak >nul & start http://localhost:$port" -WindowStyle Hidden
+Start-Process cmd -ArgumentList "/c timeout /t 3 /nobreak >nul & start http://localhost:$port/agent" -WindowStyle Hidden
 & node server.js
 Read-Host '網站已停止，按 Enter 關閉'
