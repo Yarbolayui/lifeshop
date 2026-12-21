@@ -44,7 +44,7 @@ const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const money=n=>'$'+Math.round(n).toLocaleString('zh-TW');
 const img=(p,cls='')=>p.image?`<img src="${esc(p.image)}" alt="${esc(p.title)}" loading="lazy">`:`<div class="ph ${cls}">${esc(p.title.slice(0,6))}</div>`;
 function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(toast.h);toast.h=setTimeout(()=>t.classList.remove('on'),2400)}
-const slug=location.pathname.split('/').pop(),KEY='cart-'+slug;
+let slug=location.pathname.split('/').pop(),KEY='cart-'+slug;
 let L=null,view='home',co={},cart=[];
 try{cart=JSON.parse(localStorage.getItem(KEY)||'[]')}catch{}
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(cart))}catch{}};
@@ -113,7 +113,7 @@ $('#app').addEventListener('submit',async e=>{
   try{const r=await api(`/api/link/${slug}/orders`,{method:'POST',body:JSON.stringify(body)});cart=[];save();location.href='/o/'+r.token}
   catch(err){toast(err.message);btn.disabled=false;btn.textContent='送出訂單'}
 });
-api('/api/link/'+slug).then(d=>{L=d;document.title=d.title;render()}).catch(e=>{$('#app').innerHTML=`<p class="sec">${esc(e.message)}</p>`});
+(slug?Promise.resolve():api('/api/home').then(h=>{slug=h.slug;KEY='cart-'+slug;try{cart=JSON.parse(localStorage.getItem(KEY)||'[]')}catch{}})).then(()=>api('/api/link/'+slug)).then(d=>{L=d;document.title=d.title;render()}).catch(e=>{$('#app').innerHTML=`<p class="sec">${esc(e.message)}</p>`});
 }
 </script>
 </body>

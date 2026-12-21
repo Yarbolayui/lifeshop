@@ -29,7 +29,7 @@ main{max-width:960px;margin:0 auto;padding:14px}
 .url code{flex:1;overflow-wrap:anywhere}
 .url button{min-height:36px;flex:none}
 .pick{display:grid;grid-template-columns:auto 56px minmax(0,1fr);gap:10px;align-items:start;padding:10px 0;border-bottom:1px solid var(--line)}
-.pick .thumb,.trow .thumb{width:56px;height:56px;border-radius:10px;object-fit:cover;font-size:11px}
+.thumb{width:56px;height:56px;border-radius:10px;object-fit:cover;font-size:11px;flex:none}
 .pick .fields{display:none;grid-column:2/-1;gap:8px;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
 .pick.on .fields{display:grid}
 .pick.on{background:var(--soft);border-radius:12px;padding:10px}
@@ -81,6 +81,15 @@ async function api(url,opt={}){
   return j;
 }
 const put=(u,b)=>api(u,{method:'PUT',body:JSON.stringify(b)});
+// 總部管理商品與分類用的 API（總部登入時同時取得權限）
+async function adm(url,opt={}){
+  const isForm=opt.body instanceof FormData;
+  const r=await fetch('/admin/api'+url,{credentials:'same-origin',...opt,headers:isForm?{}:{'Content-Type':'application/json'}});
+  const j=await r.json().catch(()=>({}));
+  if(r.status==401)throw new Error('權限過期，請登出後重新登入');
+  if(!r.ok)throw new Error(j.error||'發生錯誤');
+  return j;
+}
 const post=(u,b)=>api(u,{method:'POST',body:JSON.stringify(b||{})});
 async function shrink(file,max=1200,q=.8){
   if(!/^image\//.test(file.type))throw new Error('請選擇圖片檔');
@@ -102,7 +111,8 @@ $('#logout').onclick=async()=>{await post('/logout');showLogin()};
 async function renderTabs(){
   dash=await api('/dash');
   const n=dash.pending+dash.payCheck;
-  $('#tabs').innerHTML=TABS.map(([k,l])=>`<button data-tab="${k}" aria-pressed="${k==tab}">${l}${k=='orders'&&n?`<span class="dot">${n}</span>`:''}</button>`).join('');
+  const tabs=ME.is_root?[TABS[0],TABS[1],['prod','商品'],['cat','分類'],...TABS.slice(2)]:TABS;
+  $('#tabs').innerHTML=tabs.map(([k,l])=>`<button data-tab="${k}" aria-pressed="${k==tab}">${l}${k=='orders'&&n?`<span class="dot">${n}</span>`:''}</button>`).join('');
 }
 
 async function render(){
@@ -131,8 +141,26 @@ async function render(){
       <div class="url"><code>${esc(linkUrl(l.slug))}</code><button data-copy="${esc(linkUrl(l.slug))}">複製</button></div>
       <div class="mute">${l.items.length} 項商品｜${l.orders} 筆訂單</div>
       <div class="og">${l.items.map(i=>`<div class="tot"><span>${esc(i.title||i.pname||'（商品已刪除）')}${i.pactive===0?'<span class="warn">（已下架）</span>':''}</span><span>${money(i.price)}</span></div>`).join('')}</div>
+      ${ME.is_root?(ME.home_link==l.slug?'<div class="mute" style="margin-top:6px">★ 目前是網站首頁</div>':l.active?`<button data-home="${esc(l.slug)}" style="margin-top:6px">設為網站首頁</button>`:''):''}
       <div class="row wrap acts"><button data-edit="${l.id}">編輯</button><button data-toggle="${l.id}" data-on="${l.active?0:1}">${l.active?'關閉連結':'重新上架'}</button><a href="${esc(linkUrl(l.slug))}" target="_blank" rel="noopener" class="mute">預覽</a><button data-del="${l.id}" style="margin-left:auto;color:var(--bad)">刪除</button></div></div>`).join('')||'<p class="box mute">還沒有連結，按上面「建立新連結」開始。</p>'}`;
     v._links=list;
+  }
+  else if(tab=='prod'&&ME.is_root){
+    const [list,cats]=await Promise.all([adm('/products'),adm('/categories')]);
+    v.innerHTML=`<div class="row wrap" style="margin-bottom:10px"><button class="pri" data-pedit="" ${cats.length?'':'disabled'}>新增商品</button><span class="mute">共 ${list.length} 項，上架 ${list.filter(x=>x.active).length} 項${cats.length?'':'｜請先到「分類」新增分類'}</span></div>
+    <p class="mute" style="margin:0 0 10px">這裡是商品庫。建好的商品，總部和下線都能放進自己的商店頁；下線要等上線給拿貨價才能賣。</p>
+    ${list.map(p=>`<div class="box"><div class="row">${img(p.image,p.name)}<div style="flex:1"><b>${esc(p.name)}</b>${p.active?'':' <span class="st" style="background:#ececec;color:#555">已下架</span>'}
+      <div class="mute">${esc(cats.find(c=>c.id==p.category_id)?.name||'未分類')}｜建議售價 ${money(p.price)}${p.specs.length?'｜規格：'+esc(p.specs.join('、')):''}</div></div><button data-pedit="${p.id}">編輯</button></div></div>`).join('')||'<p class="box mute">還沒有商品</p>'}`;
+    v._prods=list;v._cats=cats;
+  }
+  else if(tab=='cat'&&ME.is_root){
+    const cats=await adm('/categories');v._cats=cats;
+    v.innerHTML=`<form class="box" id="cAdd"><b>新增分類</b><div class="row" style="margin-top:8px"><input id="cNew" required maxlength="12" placeholder="例如：寵物用品" aria-label="新分類名稱"><button class="pri" style="flex:none">新增</button></div></form>
+    <div class="box"><b>分類列表</b><p class="mute" style="margin:4px 0 8px">分類用來整理商品庫，排序就是商品頁中的順序。</p>
+    ${cats.map((c,i)=>`<div class="row wrap" style="padding:10px 0;border-bottom:1px solid var(--line)">
+      <input id="cn${c.id}" value="${esc(c.name)}" maxlength="12" aria-label="分類名稱" style="flex:1 1 160px"><span class="mute" style="width:64px">${c.n} 項商品</span>
+      <button data-cs="${c.id}">儲存</button><button data-cm="${i}" data-d="-1" aria-label="往上移" ${i?'':'disabled'}>↑</button><button data-cm="${i}" data-d="1" aria-label="往下移" ${i<cats.length-1?'':'disabled'}>↓</button>
+      <button data-cd="${c.id}" style="color:var(--bad)">刪除</button></div>`).join('')||'<p class="mute">還沒有分類</p>'}</div>`;
   }
   else if(tab=='orders'){
     const list=await api(`/orders?scope=${scope}&status=${encodeURIComponent(ofilter)}`);
@@ -217,6 +245,30 @@ async function render(){
   }catch(err){v.innerHTML=`<p class="box">${esc(err.message)}</p>`}
 }
 
+// ---------- 商品編輯（總部）----------
+function productEditor(id){
+  const cats=$('#v')._cats,p=id?$('#v')._prods.find(x=>x.id==id):{name:'',category_id:cats[0]?.id,price:'',stock:999,specs:[],image:'',description:'',active:true};
+  $('#modal').innerHTML=`<div class="sheet" id="sh"><form role="dialog" aria-label="商品" id="pf" style="background:var(--card);width:min(560px,100%);max-height:90vh;overflow:auto;border-radius:20px 20px 0 0;padding:18px">
+    <h2 style="margin:0 0 6px;font-size:22px">${id?'編輯商品':'新增商品'}</h2>
+    <label for="pName">商品名稱</label><input id="pName" required maxlength="60" value="${esc(p.name)}">
+    <div class="row" style="gap:10px"><div style="flex:1"><label for="pCat">分類</label><select id="pCat">${cats.map(c=>`<option value="${c.id}" ${c.id==p.category_id?'selected':''}>${esc(c.name)}</option>`).join('')}</select></div>
+      <div style="flex:1"><label for="pPrice">建議售價</label><input id="pPrice" type="number" min="0" required value="${esc(p.price)}"></div></div>
+    <label for="pSpecs">規格（用逗號分開，沒有就留空）</label><input id="pSpecs" value="${esc(p.specs.join(','))}" placeholder="例如：白色,灰色">
+    <label for="pDesc">商品說明</label><textarea id="pDesc" rows="3" maxlength="2000">${esc(p.description)}</textarea>
+    <label for="pImg">商品圖片（會自動壓縮）</label><div class="row">${img(p.image,p.name)}<input id="pImg" type="file" accept="image/*" style="flex:1"></div><input type="hidden" id="pUrl" value="${esc(p.image)}">
+    ${chk('pOn',p.active,'上架中（下架後所有商店頁都不會顯示）')}
+    <div class="row" style="margin-top:14px"><button class="pri" style="flex:1">儲存</button><button type="button" id="pCancel">取消</button>${id?'<button type="button" id="pDel" style="color:var(--bad)">刪除</button>':''}</div></form></div>`;
+  const m=$('#modal');
+  m.onclick=async e=>{
+    if(e.target.id=='sh'||e.target.id=='pCancel'){m.innerHTML='';return}
+    if(e.target.id=='pDel'){const b=e.target;if(!b.dataset.sure){b.dataset.sure=1;b.textContent='確定刪除？';return}try{await adm('/products/'+id,{method:'DELETE'});m.innerHTML='';toast('商品已刪除');render()}catch(err){toast(err.message)}}
+  };
+  m.onchange=async e=>{if(e.target.id=='pImg'&&e.target.files[0]){toast('圖片處理中…');try{const u=await uploadImage(e.target.files[0]);$('#pUrl').value=u;m.querySelector('#pf .thumb').outerHTML=img(u,'');toast('圖片已上傳')}catch(err){toast(err.message)}}};
+  $('#pf').onsubmit=async e=>{e.preventDefault();
+    const body={name:$('#pName').value,category_id:+$('#pCat').value,price:+$('#pPrice').value,stock:p.stock??999,specs:$('#pSpecs').value,description:$('#pDesc').value,image:$('#pUrl').value,active:$('#pOn').checked};
+    try{if(id)await adm('/products/'+id,{method:'PUT',body:JSON.stringify(body)});else await adm('/products',{method:'POST',body:JSON.stringify(body)});m.innerHTML='';toast('商品已儲存');render()}catch(err){toast(err.message)}};
+}
+
 // ---------- 連結編輯器 ----------
 async function linkEditor(link){
   const pr=await api('/prices'),mine=pr.costs[ME.id]||{};
@@ -279,6 +331,11 @@ $('#v').addEventListener('click',async e=>{
   const b=e.target.closest('button');if(!b)return;
   try{
     if(b.id=='bnDel'){const p=$('#bnPrev');p.dataset.url='';p.style.backgroundImage='';p.style.borderStyle='';p.textContent='已移除，儲存後恢復橘色底';return}
+    if(b.dataset.home){await put('/home',{slug:b.dataset.home});ME.home_link=b.dataset.home;toast('已設為網站首頁');render()}
+    if(b.dataset.pedit!=null)productEditor(b.dataset.pedit?+b.dataset.pedit:null);
+    if(b.dataset.cs){await adm('/categories/'+b.dataset.cs,{method:'PUT',body:JSON.stringify({name:$('#cn'+b.dataset.cs).value})});toast('分類已改名');render()}
+    if(b.dataset.cm){const i=+b.dataset.cm,j=i+ +b.dataset.d,ids=$('#v')._cats.map(c=>c.id);[ids[i],ids[j]]=[ids[j],ids[i]];await adm('/categories/order',{method:'POST',body:JSON.stringify({ids})});render()}
+    if(b.dataset.cd){if(!b.dataset.sure){b.dataset.sure=1;b.textContent='確定刪除？';return}await adm('/categories/'+b.dataset.cd,{method:'DELETE'});toast('分類已刪除');render()}
     if(b.dataset.go){tab=b.dataset.go;render()}
     if(b.dataset.copy!=null){try{await navigator.clipboard.writeText(b.dataset.copy);toast('已複製')}catch{toast('請長按文字自行複製')}}
     if(b.id=='newLink')linkEditor(null);
@@ -302,6 +359,7 @@ $('#v').addEventListener('change',async e=>{const t=e.target;
 $('#v').addEventListener('submit',async e=>{
   e.preventDefault();const f=e.target;
   try{
+    if(f.id=='cAdd'){await adm('/categories',{method:'POST',body:JSON.stringify({name:$('#cNew').value})});toast('已新增分類');render()}
     if(f.id=='addf'){await post('/team',{name:$('#nName').value.trim(),username:$('#nUser').value.trim(),password:$('#nPw').value});toast('下線已新增，記得幫他設定拿貨價');render()}
     if(f.id=='pwf'){await put('/me/password',{old:$('#oldPw').value,password:$('#newPw').value});f.reset();toast('密碼已修改')}
     if(f.id=='pyf'){const g=id=>$('#'+id).checked,n=id=>+$('#'+id).value;
@@ -314,7 +372,6 @@ $('#v').addEventListener('submit',async e=>{
 async function start(){
   try{ME=await api('/me')}catch{return}
   $('#app').hidden=false;$('#myLv').textContent=ME.level;$('#myName').textContent=ME.name;
-  if(ME.is_root&&!$('#adminLink'))$('#topBtns').insertAdjacentHTML('afterbegin','<a id="adminLink" href="/admin" target="_blank" rel="noopener">商品管理</a>');
   render();
 }
 start();

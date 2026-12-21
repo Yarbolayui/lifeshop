@@ -95,7 +95,16 @@ const upload = multer({
 const csvUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 2 * 1024 * 1024 } });
 
 app.use('/uploads', express.static(UPLOAD_DIR, { maxAge: '30d' }));
-app.use(express.static(path.join(__dirname, 'public'), { extensions: ['html'] }));
+// 網站首頁：預設顯示總部指定的商店頁（代理系統模式）；MAIN_STORE=1 時改回原本的主商店首頁
+app.get(['/', '/index.html'], (req, res, next) => {
+  if (process.env.MAIN_STORE === '1') return next();
+  const slug = getSetting('home_link').slug;
+  const ok = slug && db.prepare('SELECT 1 FROM agent_links l JOIN agents a ON a.id=l.agent_id WHERE l.slug=? AND l.active=1 AND a.active=1').get(slug);
+  if (ok) return res.sendFile(path.join(__dirname, 'public', 'link.html'));
+  res.redirect('/agent');
+});
+app.get('/api/home', (req, res) => res.json({ slug: getSetting('home_link').slug || '' }));
+app.use(express.static(path.join(__dirname, 'public'), { extensions: ['html'], index: false }));
 
 // ======================================================================
 // 買家登入（LINE Login）
@@ -561,7 +570,7 @@ setInterval(cancelUnpaid, 10 * 6e4); setTimeout(cancelUnpaid, 5000);
 
 // 前台單頁、後台單頁
 // 代理系統：/agent 代理後台、/s/:slug 代理商店頁、/o/:token 訂單查詢
-agentSys = require('./lib/agents')(app, { db, line, upload, money, tpe, str, int, bad, now });
+agentSys = require('./lib/agents')(app, { db, line, upload, money, tpe, str, int, bad, now, getSetting, setSetting });
 
 app.get('/admin', (req, res) => res.sendFile(path.join(__dirname, 'public', 'admin.html')));
 
