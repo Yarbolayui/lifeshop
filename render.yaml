@@ -1,0 +1,30 @@
+# Render 一鍵部署設定（Blueprint）
+# 老闆按「Deploy to Render」按鈕時，Render 會照這份設定建立網站
+services:
+  - type: web
+    name: lifeshop
+    runtime: node
+    plan: starter            # 永久磁碟需要付費方案
+    region: singapore        # 離台灣最近的機房
+    buildCommand: npm install --omit=dev
+    startCommand: node server.js
+    healthCheckPath: /healthz
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: SESSION_SECRET
+        generateValue: true  # 自動產生加密金鑰
+      - key: ADMIN_PASSWORD
+        sync: false          # 部署時會請老闆輸入後台密碼
+      - key: DEV_LOGIN
+        value: "0"
+      - key: LOGISTICS_PROVIDER
+        value: manual
+      - key: DB_FILE
+        value: /var/data/shop.db
+      - key: UPLOAD_DIR
+        value: /var/data/uploads
+    disk:                    # 永久磁碟：訂單、商品、圖片都存這裡，重新部署也不會消失
+      name: data
+      mountPath: /var/data
+      sizeGB: 1

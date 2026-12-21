@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>商店後台</title>
+<link rel="stylesheet" href="/style.css">
+<style>
+#top{position:sticky;top:0;z-index:30;background:var(--deep);color:#fff;display:flex;gap:12px;align-items:center;justify-content:space-between;padding:8px 16px;flex-wrap:wrap}
+#top b{font-size:17px}
+#top a,#top button{color:#fff;background:transparent;border:1px solid #ffffff40}
+#top a{padding:10px 14px;border-radius:12px;text-decoration:none;font-size:15px}
+main{max-width:1240px;margin:0 auto;padding:16px}
+#atabs{display:flex;gap:6px;overflow-x:auto;padding-bottom:10px}
+#atabs button{flex:none}
+#atabs button[aria-pressed=true]{background:var(--deep);color:#fff;border-color:var(--deep);font-weight:700}
+.dot{background:var(--bad);color:#fff;font-size:12px;border-radius:999px;padding:0 7px;margin-left:6px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}
+.kpi{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px 16px}
+.kpi b{display:block;font-size:30px;font-weight:900;line-height:1.1;margin-top:4px}
+.kpi.hot{background:var(--main);color:#fff;border:0}.kpi.hot .mute{color:#fff}
+.two{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:12px;margin-top:12px}
+@media(max-width:820px){.two{grid-template-columns:minmax(0,1fr)}}
+.bars .br{display:grid;grid-template-columns:52px minmax(0,1fr) 84px;gap:8px;align-items:center;font-size:14px;margin:6px 0}
+.bars i{display:block;height:22px;background:var(--main);border-radius:6px}
+.ntf{display:flex;gap:10px;padding:10px 0;border-bottom:1px solid var(--line);font-size:15px}
+.ntf .k{flex:none;width:10px;height:10px;border-radius:50%;margin-top:7px}
+.ntf.read{opacity:.55}
+.tb{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;align-items:center}
+.tb select,.tb input{width:auto}
+.pform{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:0 14px}
+.thumb{width:56px;height:56px;border-radius:10px;object-fit:cover;font-size:11px}
+.lmsg{background:light-dark(#e9f9ee,#173322);border-radius:14px 14px 14px 4px;padding:10px 12px;margin:8px 0;font-size:15px;white-space:pre-line;max-width:440px}
+.lmsg.fail{background:light-dark(#fdeaea,#3a1d1d)}
+.lmsg small{display:block;color:var(--mute);margin-top:4px}
+.envok{color:var(--ok);font-weight:700}.envno{color:var(--bad);font-weight:700}
+.ocard .og{display:grid;gap:4px;margin:10px 0;font-size:15px}
+.ocard .og span.mute{display:inline-block;width:6.5em}
+.ocard .acts{border-top:1px solid var(--line);padding-top:10px}
+.ocard .acts:not(:has(*)){display:none}
+#login{max-width:380px;margin:12vh auto;padding:16px}
+</style>
+</head>
+<body>
+<div id="login" hidden>
+  <form class="box" id="lgf"><h1 style="margin:0 0 8px;font-size:28px">商店後台</h1>
+    <label for="pw">管理密碼</label><input id="pw" type="password" autocomplete="current-password" required>
+    <button class="pri" style="width:100%;margin-top:14px">登入</button><p class="mute" id="lgErr"></p></form>
+</div>
+<div id="app" hidden>
+  <header id="top"><b id="shopName">商店後台</b><div class="row"><a href="/" target="_blank" rel="noopener">查看前台</a><button id="logout">登出</button></div></header>
+  <main><nav id="atabs"></nav><div id="av"><p class="mute">載入中…</p></div></main>
+</div>
+<div id="toast" role="status"></div>
+
+<script>
+{
+const $=s=>document.querySelector(s);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const money=n=>'$'+Math.round(n).toLocaleString('zh-TW');
+const pad=n=>String(n).padStart(2,'0');
+const fmt=t=>{const d=new Date(t);return `${d.getMonth()+1}/${d.getDate()} ${pad(d.getHours())}:${pad(d.getMinutes())}`};
+const STATUSES=['待出貨','待面交','已出貨','運送中','已到店','已送達','已取貨','已完成','未取貨','已取消'];
+const STC={'待出貨':['#fff4d6','#8a6200'],'已出貨':['#e6efff','#2450b8'],'運送中':['#e6efff','#2450b8'],'已到店':['#e2f6ec','#13744d'],'已取貨':['#ececec','#555'],'已送達':['#ececec','#555'],'已完成':['#ececec','#555'],'待面交':['#fff4d6','#8a6200'],'未取貨':['#fde6e6','#a33'],'已取消':['#fde6e6','#a33']};
+const stb=s=>`<span class="st" style="background:${(STC[s]||STC['已取貨'])[0]};color:${(STC[s]||STC['已取貨'])[1]}">${esc(s)}</span>`;
+function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(toast.h);toast.h=setTimeout(()=>t.classList.remove('on'),2400)}
+async function api(url,opt={}){
+  const isForm=opt.body instanceof FormData;
+  const r=await fetch('/admin/api'+url,{credentials:'same-origin',...opt,headers:isForm?{}:{'Content-Type':'application/json'}});
+  const j=await r.json().catch(()=>({}));
+  if(r.status==401&&url!='/login'){showLogin();throw new Error('請重新登入')}
+  if(!r.ok)throw new Error(j.error||'發生錯誤');
+  return j;
+}
+const put=(u,b)=>api(u,{method:'PUT',body:JSON.stringify(b)});
+const post=(u,b)=>api(u,{method:'POST',body:JSON.stringify(b||{})});
+
+const TABS=[['dash','儀表板'],['orders','訂單'],['ship','批次出貨'],['prod','商品'],['cat','分類'],['ann','公告與跑馬燈'],['pay','付款與配送'],['shop','商店設定'],['line','LINE 通知']];
+let tab=(location.hash.slice(1)||'dash'),ofilter='待出貨',oq='',editing=null,dash=null,cats=[],settings=null;
+
+function showLogin(){$('#app').hidden=true;$('#login').hidden=false;$('#pw').focus()}
+$('#lgf').onsubmit=async e=>{e.preventDefault();try{await api('/login',{method:'POST',body:JSON.stringify({password:$('#pw').value})});$('#pw').value='';$('#login').hidden=true;start()}catch(err){$('#lgErr').textContent=err.message}};
+$('#logout').onclick=async()=>{await post('/logout');showLogin()};
+
+async function renderTabs(){
+  try{dash=await api('/dashboard')}catch{return}
+  $('#atabs').innerHTML=TABS.map(([k,l])=>`<button data-a="${k}" aria-pressed="${k==tab}">${l}${k=='dash'&&dash.unread?`<span class="dot">${dash.unread}</span>`:''}${k=='orders'&&(dash.pending+dash.meet+dash.payCheck)?`<span class="dot">${dash.pending+dash.meet+dash.payCheck}</span>`:''}</button>`).join('');
+}
+const payBadge=o=>o.payment!='transfer'||o.status=='已取消'?'':o.pay_status=='已付款'?'<span class="st" style="background:#e2f6ec;color:#13744d">已收款</span>':o.pay_status=='待確認'?'<span class="st" style="background:#ffe1d8;color:#b3381a">匯款待確認</span>':'<span class="st" style="background:#fde6e6;color:#a33">尚未匯款</span>';
+const chk=(id,on,label)=>`<label class="chk"><input type="checkbox" id="${id}" ${on?'checked':''}> ${label}</label>`;
+function marqPreview(el,text,speed){const t=(text||'').split('\n').map(x=>x.trim()).filter(Boolean).join('　　｜　　');el.querySelector('span').textContent=t;el.style.setProperty('--sp',Math.max(8,t.length*({'慢':.5,'中':.32,'快':.2}[speed]||.32)+6)+'s')}
+
+async function render(){
+  await renderTabs();const v=$('#av');
+  try{
+  if(tab=='dash'){
+    const d=dash,mx=Math.max(1,...d.days.map(x=>x.rev));
+    v.innerHTML=`<div class="kpis">
+      <div class="kpi hot"><span class="mute">待出貨訂單</span><b>${d.pending} 筆</b>${d.meet?`<span>另有待面交 ${d.meet} 筆</span>`:''}</div>
+      ${d.payCheck||d.payWait?`<div class="kpi" style="border-color:var(--main)"><span class="mute">匯款待確認</span><b>${d.payCheck} 筆</b><span class="mute">尚未匯款 ${d.payWait} 筆</span></div>`:''}
+      <div class="kpi"><span class="mute">今日營收</span><b>${money(d.today.rev)}</b><span class="mute">${d.today.n} 筆訂單</span></div>
+      <div class="kpi"><span class="mute">近 7 日營收</span><b>${money(d.week.rev)}</b><span class="mute">${d.week.n} 筆訂單</span></div>
+      <div class="kpi"><span class="mute">配送中／待取貨</span><b>${d.inTransit} 筆</b><span class="mute">庫存不足 ${d.lowStock.length} 項</span></div></div>
+    <div class="two"><div class="box"><b>近 7 日營收</b><div class="bars">${d.days.map(x=>`<div class="br"><span>${x.d}</span><i style="width:${Math.max(1,x.rev/mx*100)}%"></i><span>${money(x.rev)}</span></div>`).join('')}</div>
+      <b style="display:block;margin-top:14px">熱銷商品</b>${d.top.map((p,i)=>`<div class="tot"><span>${i+1}. ${esc(p.name)}</span><span>已售 ${p.sold}</span></div>`).join('')}
+      ${d.lowStock.length?`<b style="display:block;margin-top:14px;color:var(--bad)">庫存不足</b>${d.lowStock.map(p=>`<div class="tot"><span>${esc(p.name)}</span><span>${p.stock} 件</span></div>`).join('')}`:''}</div>
+      <div class="box"><div class="row" style="justify-content:space-between"><b>通知</b><button id="readAll">全部已讀</button></div>
+      ${d.notices.map(n=>`<div class="ntf ${n.read?'read':''}"><span class="k" style="background:${n.kind=='stock'?'var(--warn)':n.kind=='order'?'var(--main)':'var(--ok)'}"></span><div>${esc(n.text)}<div class="mute">${fmt(n.at)}</div></div></div>`).join('')||'<p class="mute">沒有通知</p>'}</div></div>`;
+  }else if(tab=='orders'){
+    const list=await api(`/orders?status=${encodeURIComponent(ofilter)}&q=${encodeURIComponent(oq)}`);
+    v.innerHTML=`<div class="tb"><select id="of" aria-label="狀態篩選">${['全部','待確認收款',...STATUSES].map(s=>`<option ${s==ofilter?'selected':''}>${s}</option>`).join('')}</select>
+      <input id="oq" placeholder="搜尋訂單編號、姓名、電話、單號" value="${esc(oq)}" style="width:min(320px,100%)">
+      ${settings.env.logistics!='manual'?'<button id="sync" class="dark">立即同步貨態</button>':''}</div>
+    ${list.map(o=>{const i=o.flow.indexOf(o.status),next=i>=0&&i<o.flow.length-1?o.flow[i+1]:'';return`<div class="box ocard">
+      <div class="row wrap" style="justify-content:space-between"><b style="font-size:18px">${esc(o.id)}</b><div class="row">${stb(o.status)}${payBadge(o)}</div></div>
+      <div class="mute">${fmt(o.created_at)}｜${esc(o.delivery_label)}｜${esc(o.pay_label)}</div>
+      <div class="og">
+        <div><span class="mute">${o.delivery=='meet'?'聯絡人':'收件人'}</span><b>${esc(o.name)}</b> <a href="tel:${esc(o.phone)}">${esc(o.phone)}</a></div>
+        <div><span class="mute">${o.delivery=='cvs'?'7-11 門市':o.delivery=='home'?'地址':'面交地點'}</span>${o.delivery=='cvs'?`${esc(o.store_name)}門市（${esc(o.store_id)}）`:o.delivery=='home'?esc(o.address):esc(o.meet)}</div>
+        <div><span class="mute">商品</span>${o.items.map(x=>`${esc(x.name)}${x.spec?'('+esc(x.spec)+')':''} ×${x.qty}`).join('、')}</div>
+        <div><span class="mute">金額</span><b>${money(o.total)}</b>（含運 ${money(o.ship_fee)}）</div>
+        ${o.note?`<div><span class="mute">備註</span>${esc(o.note)}</div>`:''}
+        ${o.tracking_no?`<div><span class="mute">物流單號</span>${esc(o.tracking_no)}${o.logistics_code?`（代碼 ${esc(o.logistics_code)}）`:''}</div>`:''}
+        ${o.pay_ref?`<div><span class="mute">匯款後五碼</span><b>${esc(o.pay_ref)}</b></div>`:''}
+      </div>
+      <div class="row wrap acts">
+        ${o.payment=='transfer'&&['待付款','待確認'].includes(o.pay_status)&&o.status!='已取消'?`<button class="pri" data-paid="${esc(o.id)}">確認收到匯款</button>`:''}
+        ${o.status=='待出貨'?`<input data-tkin="${esc(o.id)}" placeholder="${o.delivery=='cvs'?'物流單號（交貨便代碼）':'宅配單號'}" aria-label="物流單號" style="flex:1 1 180px">
+          ${settings.env.logistics=='ecpay'&&o.delivery=='cvs'?`<input data-lidin="${esc(o.id)}" placeholder="綠界物流編號" aria-label="綠界物流編號" style="flex:1 1 160px">`:''}
+          <button class="dark" data-ship="${esc(o.id)}">出貨</button>`:''}
+        ${next&&o.status!='待出貨'?`<button class="dark" data-adv="${esc(o.id)}" data-to="${esc(next)}">標記為「${esc(next)}」</button>`:''}
+        ${o.status=='已到店'?`<button data-adv="${esc(o.id)}" data-to="未取貨">逾期未取</button>`:''}
+        ${['待出貨','待面交'].includes(o.status)?`<button data-cx="${esc(o.id)}">取消訂單</button>`:''}
+      </div></div>`}).join('')||'<p class="box mute">沒有符合的訂單</p>'}`;
+  }else if(tab=='ship'){
+    v.innerHTML=`<div class="two"><div class="box"><b>批次上傳出貨單</b><p class="mute">一次出很多筆時用這裡；只出幾筆的話，直接在「訂單」每筆旁邊填單號按「出貨」比較快。面交訂單不需要出貨單。</p>
+      <p class="mute">每行一筆：<code>訂單編號,物流單號,綠界物流編號</code>（綠界物流編號選填，接綠界貨態查詢時需要）。也可以直接上傳「下載待出貨清單」那份 CSV，在最後兩欄填好單號即可。</p>
+      <input type="file" id="csvF" accept=".csv,.txt" aria-label="選擇出貨單檔案">
+      <label for="csvT">或直接貼上</label><textarea id="csvT" rows="8" placeholder="A261221001,F12345678"></textarea>
+      <button class="pri" id="imp" style="margin-top:10px">匯入出貨單</button><div id="impR" style="margin-top:10px"></div></div>
+      <div class="box"><b>貨態追蹤</b>
+      ${settings.env.logistics=='manual'?`<p>目前沒有串接物流商，貨態要自己更新：到「訂單」按「標記為已到店」「標記為已取貨」等按鈕，買家的訂單頁會同步顯示。</p><p class="mute">之後如果申請了綠界，把 .env 的 LOGISTICS_PROVIDER 改成 ecpay，7-11 訂單就會自動追蹤貨態。</p>`
+      :`<p>匯入後訂單會變成「已出貨」，系統會定時查詢 7-11 貨態，有變化時自動更新買家的訂單頁；到店、取貨、逾期未取都會通知你。宅配訂單請在「訂單」手動標記送達。</p>
+      <p class="mute">目前物流模式：<b>${esc(settings.env.logistics)}</b>${settings.env.logistics=='mock'?'（測試模式：每次同步會把貨態往下一步）':''}</p>
+      <button class="dark" id="sync">立即同步貨態</button>`}</div></div>`;
+  }else if(tab=='prod'){
+    cats=await api('/categories');const list=await api('/products');
+    const p=editing?(editing=='new'?{id:0,name:'',category_id:cats[0]?.id,price:'',stock:'',specs:[],image:'',description:'',active:true}:list.find(x=>x.id==editing)):null;
+    v.innerHTML=(p?`<form class="box" id="pf"><b>${p.id?'編輯商品':'新增商品'}</b><div class="pform">
+      <div><label for="pName">商品名稱</label><input id="pName" required maxlength="60" value="${esc(p.name)}"></div>
+      <div><label for="pCat">分類</label><select id="pCat" required>${cats.map(c=>`<option value="${c.id}" ${c.id==p.category_id?'selected':''}>${esc(c.name)}</option>`).join('')}</select></div>
+      <div><label for="pPrice">售價</label><input id="pPrice" type="number" min="0" required value="${esc(p.price)}"></div>
+      <div><label for="pStock">庫存</label><input id="pStock" type="number" min="0" required value="${esc(p.stock)}"></div>
+      <div style="grid-column:1/-1"><label for="pSpecs">規格（用逗號分開，沒有就留空）</label><input id="pSpecs" value="${esc(p.specs.join(','))}" placeholder="例如：白色,灰色"></div>
+      <div style="grid-column:1/-1"><label for="pDesc">商品說明</label><textarea id="pDesc" rows="3" maxlength="2000">${esc(p.description)}</textarea></div>
+      <div><label for="pImg">商品圖片（5MB 內）</label><input id="pImg" type="file" accept="image/jpeg,image/png,image/webp"></div>
+      <div><label>預覽</label><img id="pPrev" class="thumb" style="width:96px;height:96px" src="${esc(p.image)}" alt="" ${p.image?'':'hidden'} data-url="${esc(p.image)}"></div>
+      <div style="padding-top:34px">${chk('pOn',p.active,'上架中')}</div>
+      </div><div class="row" style="margin-top:14px"><button class="pri">儲存</button><button type="button" id="pCancel">取消</button>${p.id?'<button type="button" id="pDel" style="margin-left:auto;color:var(--bad)">刪除商品</button>':''}</div></form>`:'')+
+    `<div class="tb"><button class="pri" id="pNew" ${cats.length?'':'disabled'}>新增商品</button><span class="mute">共 ${list.length} 項，上架 ${list.filter(x=>x.active).length} 項${cats.length?'':'｜請先到「分類」新增分類'}</span></div>
+    <div class="box"><table class="stack"><thead><tr><th>圖片</th><th>商品</th><th>分類</th><th>售價</th><th>庫存</th><th>已售</th><th>狀態</th><th></th></tr></thead><tbody>
+    ${list.map(x=>`<tr><td>${x.image?`<img class="thumb" src="${esc(x.image)}" alt="">`:'<div class="thumb ph">無圖</div>'}</td><td><b>${esc(x.name)}</b><div class="mute">${esc(x.specs.join('、'))}</div></td><td>${esc(cats.find(c=>c.id==x.category_id)?.name||'')}</td><td>${money(x.price)}</td><td style="${x.stock<=5?'color:var(--bad);font-weight:700':''}">${x.stock}</td><td>${x.sold}</td><td>${x.active?'上架':'下架'}</td><td><button data-ed="${x.id}">編輯</button></td></tr>`).join('')}
+    </tbody></table></div>`;
+  }else if(tab=='cat'){
+    cats=await api('/categories');
+    v.innerHTML=`<form class="box" id="cAdd"><b>新增分類</b><div class="row" style="margin-top:8px"><input id="cNew" required maxlength="12" placeholder="例如：寵物用品" aria-label="新分類名稱"><button class="pri" style="flex:none">新增</button></div></form>
+    <div class="box"><b>分類列表</b><p class="mute" style="margin:4px 0 8px">由上到下就是前台顯示的順序。沒有上架商品的分類，前台不會顯示。</p>
+    ${cats.map((c,i)=>`<div class="row wrap" style="padding:10px 0;border-bottom:1px solid var(--line)">
+      <input id="cn${c.id}" value="${esc(c.name)}" maxlength="12" aria-label="分類名稱" style="flex:1 1 160px">
+      <span class="mute" style="width:64px">${c.n} 項商品</span>
+      <button data-cs="${c.id}">儲存</button>
+      <button data-cm="${i}" data-d="-1" aria-label="往上移" ${i?'':'disabled'}>↑</button>
+      <button data-cm="${i}" data-d="1" aria-label="往下移" ${i<cats.length-1?'':'disabled'}>↓</button>
+      <button data-cd="${c.id}" style="color:var(--bad)">刪除</button></div>`).join('')||'<p class="mute">還沒有分類</p>'}</div>`;
+  }else if(tab=='ann'){
+    const m=settings.marquee,a=settings.announcement;
+    v.innerHTML=`<form class="box" id="mf"><b>頂部跑馬燈</b>
+      ${chk('mOn',m.on,'在前台最上方顯示')}
+      <label for="mText">跑馬燈文字（一行一則）</label><textarea id="mText" rows="4" maxlength="1000" placeholder="例如：全館滿 999 免運">${esc(m.text)}</textarea>
+      <label for="mSpd">捲動速度</label><select id="mSpd" style="max-width:200px">${['慢','中','快'].map(s=>`<option ${s==m.speed?'selected':''}>${s}</option>`).join('')}</select>
+      <label>預覽</label><div class="marq" id="mPrev" style="border-radius:10px"><span></span></div>
+      <button class="pri" style="margin-top:14px">儲存跑馬燈</button></form>
+    <form class="box" id="af"><b>進站公告彈窗</b>
+      ${chk('aOn',a.on,'買家進站時顯示（同一次瀏覽只跳一次）')}
+      <label for="aTitle">標題</label><input id="aTitle" maxlength="40" value="${esc(a.title)}">
+      <label for="aBody">內容</label><textarea id="aBody" rows="9" maxlength="3000">${esc(a.body)}</textarea>
+      <button class="pri" style="margin-top:14px">儲存公告</button></form>`;
+    marqPreview($('#mPrev'),m.text,m.speed);
+  }else if(tab=='pay'){
+    const p=settings.pay;
+    const fee=(id,val)=>`<label for="${id}">運費</label><input id="${id}" type="number" min="0" value="${val}" style="max-width:160px">`;
+    v.innerHTML=`<form id="pyf"><div class="two" style="margin-top:0">
+      <div><div class="box"><b>7-11 取貨</b>${chk('cvsOn',p.cvs.on,'開放 7-11 取貨')}${fee('cvsFee',p.cvs.fee)}
+        <label>可用的付款方式</label>${chk('cvsCod',p.cvs.cod,'取貨付款')}${chk('cvsTr',p.cvs.transfer,'銀行匯款')}
+        <p class="mute">${settings.env.logistics=='manual'?'沒有串綠界時，買家自己填門市名稱和店號，你用 7-11 交貨便（ibon 或賣貨便）寄出即可。':'已串接綠界電子地圖選門市。'}</p></div>
+      <div class="box"><b>宅配到府</b>${chk('homeOn',p.home.on,'開放宅配')}${fee('homeFee',p.home.fee)}
+        <label>可用的付款方式</label>${chk('homeCod',p.home.cod,'貨到付款')}${chk('homeTr',p.home.transfer,'銀行匯款')}
+        <p class="mute">貨到付款請先跟你用的宅配公司（黑貓、新竹物流等）確認是否提供代收貨款。</p></div>
+      <div class="box"><b>面交</b>${chk('meetOn',p.meet.on,'開放面交（免運費）')}
+        <label>可用的付款方式</label>${chk('meetCash',p.meet.cash,'面交付現')}${chk('meetTr',p.meet.transfer,'銀行匯款')}
+        <label for="meetPlaces">面交地點（一行一個）</label><textarea id="meetPlaces" rows="4" maxlength="1000">${esc(p.meet.places)}</textarea>
+        <label for="meetNote">給買家的說明</label><input id="meetNote" maxlength="200" value="${esc(p.meet.note)}"></div></div>
+      <div><div class="box"><b>匯款帳戶</b><p class="mute">買家選銀行匯款時，會在訂單頁看到這個帳戶。</p>
+        <div class="pform"><div><label for="bCode">銀行代碼</label><input id="bCode" inputmode="numeric" maxlength="3" placeholder="例如 822" value="${esc(p.bank.code)}"></div>
+        <div><label for="bName">銀行名稱</label><input id="bName" maxlength="30" placeholder="例如 中國信託" value="${esc(p.bank.name)}"></div></div>
+        <label for="bAcc">帳號</label><input id="bAcc" inputmode="numeric" maxlength="20" value="${esc(p.bank.account)}">
+        <label for="bHolder">戶名</label><input id="bHolder" maxlength="30" value="${esc(p.bank.holder)}">
+        <label for="tDays">幾天內沒匯款就自動取消（0 = 不自動取消）</label><input id="tDays" type="number" min="0" max="30" value="${p.transferDays}" style="max-width:160px">
+        <p class="mute">買家匯款後會填帳號後五碼，你會收到 LINE 通知。請在網銀確認入帳後，到「訂單」按「確認收到匯款」再出貨。</p></div>
+      <button class="pri" style="width:100%">儲存付款與配送設定</button></div></div></form>`;
+  }else if(tab=='shop'){
+    const s=settings.shop;
+    v.innerHTML=`<form class="box" id="sf"><b>商店設定</b><div class="pform">
+      <div><label for="sName">商店名稱</label><input id="sName" maxlength="30" value="${esc(s.name)}"></div>
+      <div><label for="sTag">首頁大標</label><input id="sTag" maxlength="40" value="${esc(s.tagline)}"></div>
+      <div style="grid-column:1/-1"><label for="sSub">首頁副標</label><input id="sSub" maxlength="60" value="${esc(s.sub)}"></div>
+      <div><label for="sFree">滿多少免運（0 = 不免運，各配送方式的運費在「付款與配送」設定）</label><input id="sFree" type="number" min="0" value="${s.freeShipOver}"></div>
+      <div><label for="sCut">每日出貨截止時間</label><input id="sCut" type="time" value="${esc(s.cutoff)}"></div>
+      </div><button class="pri" style="margin-top:14px">儲存</button></form>`;
+  }else if(tab=='line'){
+    const c=settings.line,e=settings.env,logs=await api('/line-log');
+    v.innerHTML=`<div class="two"><form class="box" id="lf"><b>LINE 推播設定</b>
+      <p class="mute">連線狀態：Channel access token <span class="${e.lineToken?'envok':'envno'}">${e.lineToken?'已設定':'未設定'}</span>｜推播對象 <span class="${e.pushTo?'envok':'envno'}">${e.pushTo} 個</span>（在伺服器的 .env 設定）</p>
+      ${chk('lOn',c.on,'啟用 LINE 通知')}
+      <label>通知事件</label>
+      ${chk('eOrder',c.events.order,'有新訂單')}${chk('eShip',c.events.ship,'出貨提醒與出貨完成')}${chk('eStock',c.events.stock,'庫存不足')}${chk('eArrive',c.events.arrive,'到店、取貨、送達、逾期未取')}${chk('ePay',c.events.pay,'買家回報匯款、逾期未匯款取消')}
+      <div class="pform"><div><label for="lLow">庫存低於幾件要提醒</label><input id="lLow" type="number" min="0" value="${c.lowStock}"></div>
+      <div><label for="lAt">每日出貨提醒時間（平日）</label><input id="lAt" type="time" value="${esc(c.remindAt)}"></div></div>
+      <div class="row wrap" style="margin-top:14px"><button class="pri">儲存設定</button><button type="button" id="lTest">發送測試訊息</button><button type="button" id="lRemind">立即發送出貨提醒</button></div></form>
+      <div class="box"><b>推播紀錄</b>${logs.map(m=>`<div class="lmsg ${m.ok?'':'fail'}">${esc(m.text)}<small>${fmt(m.at)}${m.ok?'':'｜未送出：'+esc(m.error)}</small></div>`).join('')||'<p class="mute">還沒有推播</p>'}</div></div>`;
+  }
+  }catch(err){v.innerHTML=`<p class="box">${esc(err.message)}</p>`}
+}
+
+$('#atabs').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;tab=b.dataset.a;editing=null;history.replaceState(null,'','#'+tab);render()});
+$('#av').addEventListener('click',async e=>{
+  const b=e.target.closest('button');if(!b)return;
+  try{
+  if(b.id=='readAll'){await post('/notices/read');render()}
+  if(b.id=='sync'){b.disabled=true;const r=await post('/tracking/sync');toast(r.busy?'同步進行中，請稍候':`已更新 ${r.updated} 筆貨態${r.errors?.length?`，${r.errors.length} 筆查詢失敗`:''}`);render()}
+  if(b.id=='imp'){const fd=new FormData();const f=$('#csvF').files[0];if(f)fd.append('file',f);else fd.append('text',$('#csvT').value);
+    const r=await api('/shipments',{method:'POST',body:fd});$('#impR').innerHTML=`<b style="color:var(--ok)">成功 ${r.ok} 筆</b>${r.fail.length?`<div style="color:var(--bad)">${r.fail.map(esc).join('<br>')}</div>`:''}`;$('#csvF').value='';await renderTabs()}
+  if(b.dataset.ship){const id=b.dataset.ship,tk=document.querySelector(`[data-tkin="${CSS.escape(id)}"]`)?.value.trim()||'',lid=document.querySelector(`[data-lidin="${CSS.escape(id)}"]`)?.value.trim()||'';
+    if(!tk&&!b.dataset.sure){b.dataset.sure=1;b.textContent='沒填單號，確定出貨？';return}
+    b.disabled=true;await post(`/orders/${encodeURIComponent(id)}/ship`,{tracking_no:tk,logistics_id:lid});toast(`${id} 已出貨`);render()}
+  if(b.dataset.adv){b.disabled=true;await post(`/orders/${encodeURIComponent(b.dataset.adv)}/advance`,{to:b.dataset.to});toast(`已更新為「${b.dataset.to}」`);render()}
+  if(b.dataset.paid){if(!b.dataset.sure){b.dataset.sure=1;b.textContent='確定已入帳？';return}b.disabled=true;await post(`/orders/${encodeURIComponent(b.dataset.paid)}/paid`);toast('已確認收款');render()}
+  if(b.dataset.cx){if(!b.dataset.sure){b.dataset.sure=1;b.textContent='確定取消？';b.style.color='var(--bad)';return}await post(`/orders/${encodeURIComponent(b.dataset.cx)}/cancel`);toast('訂單已取消，庫存已退回');render()}
+  if(b.id=='pNew'){editing='new';render()}
+  if(b.dataset.ed){editing=+b.dataset.ed;await render();scrollTo(0,0)}
+  if(b.id=='pCancel'){editing=null;render()}
+  if(b.id=='pDel'){if(!b.dataset.sure){b.dataset.sure=1;b.textContent='再按一次確認刪除';return}await api('/products/'+editing,{method:'DELETE'});editing=null;toast('商品已刪除');render()}
+  if(b.dataset.cs){await put('/categories/'+b.dataset.cs,{name:$('#cn'+b.dataset.cs).value});toast('分類已改名');render()}
+  if(b.dataset.cm){const i=+b.dataset.cm,j=i+ +b.dataset.d,ids=cats.map(c=>c.id);[ids[i],ids[j]]=[ids[j],ids[i]];await post('/categories/order',{ids});render()}
+  if(b.dataset.cd){if(!b.dataset.sure){b.dataset.sure=1;b.textContent='確定刪除？';return}await api('/categories/'+b.dataset.cd,{method:'DELETE'});toast('分類已刪除');render()}
+  if(b.id=='lTest'){const r=await post('/line-test');toast(r.ok?'測試訊息已送出':'沒有送出，請看推播紀錄的原因');render()}
+  if(b.id=='lRemind'){await post('/remind');toast('已發送出貨提醒');render()}
+  }catch(err){toast(err.message);b.disabled=false}
+});
+$('#av').addEventListener('change',async e=>{
+  const t=e.target;
+  if(t.id=='of'){ofilter=t.value;render()}
+  if(t.id=='oq'){oq=t.value.trim();render()}
+  if(t.id=='csvF'&&t.files[0])$('#csvT').value='';
+  if(t.id=='pImg'&&t.files[0]){
+    const fd=new FormData();fd.append('image',t.files[0]);
+    try{const r=await api('/upload',{method:'POST',body:fd});const im=$('#pPrev');im.src=r.url;im.dataset.url=r.url;im.hidden=false;toast('圖片已上傳')}catch(err){toast(err.message)}
+  }
+});
+$('#av').addEventListener('input',e=>{if(['mText','mSpd'].includes(e.target.id))marqPreview($('#mPrev'),$('#mText').value,$('#mSpd').value)});
+$('#av').addEventListener('submit',async e=>{
+  e.preventDefault();const f=e.target;
+  try{
+  if(f.id=='pf'){
+    const body={name:$('#pName').value,category_id:+$('#pCat').value,price:+$('#pPrice').value,stock:+$('#pStock').value,specs:$('#pSpecs').value,description:$('#pDesc').value,image:$('#pPrev').dataset.url||'',active:$('#pOn').checked};
+    if(editing=='new')await post('/products',body);else await put('/products/'+editing,body);
+    editing=null;toast('商品已儲存，前台同步更新');render();
+  }
+  if(f.id=='cAdd'){await post('/categories',{name:$('#cNew').value});toast('已新增分類');render()}
+  if(f.id=='mf'){settings.marquee=(await put('/settings/marquee',{on:$('#mOn').checked,text:$('#mText').value,speed:$('#mSpd').value})).value;toast('跑馬燈已更新')}
+  if(f.id=='af'){settings.announcement=(await put('/settings/announcement',{on:$('#aOn').checked,title:$('#aTitle').value,body:$('#aBody').value})).value;toast('公告已更新')}
+  if(f.id=='sf'){settings.shop=(await put('/settings/shop',{name:$('#sName').value,tagline:$('#sTag').value,sub:$('#sSub').value,freeShipOver:+$('#sFree').value,cutoff:$('#sCut').value})).value;$('#shopName').textContent=settings.shop.name+' 後台';toast('商店設定已儲存')}
+  if(f.id=='pyf'){const g=id=>$('#'+id).checked,n=id=>+$('#'+id).value;
+    settings.pay=(await put('/settings/pay',{cvs:{on:g('cvsOn'),fee:n('cvsFee'),cod:g('cvsCod'),transfer:g('cvsTr')},home:{on:g('homeOn'),fee:n('homeFee'),cod:g('homeCod'),transfer:g('homeTr')},
+      meet:{on:g('meetOn'),cash:g('meetCash'),transfer:g('meetTr'),places:$('#meetPlaces').value,note:$('#meetNote').value},
+      bank:{code:$('#bCode').value,name:$('#bName').value,account:$('#bAcc').value,holder:$('#bHolder').value},transferDays:n('tDays')})).value;toast('付款與配送設定已儲存')}
+  if(f.id=='lf'){settings.line=(await put('/settings/line',{on:$('#lOn').checked,events:{order:$('#eOrder').checked,ship:$('#eShip').checked,stock:$('#eStock').checked,arrive:$('#eArrive').checked,pay:$('#ePay').checked},lowStock:+$('#lLow').value,remindAt:$('#lAt').value})).value;toast('LINE 設定已儲存')}
+  }catch(err){toast(err.message)}
+});
+
+async function start(){
+  try{settings=await api('/settings')}catch{return}
+  $('#app').hidden=false;$('#shopName').textContent=settings.shop.name+' 後台';render();
+}
+setInterval(()=>{if(!$('#app').hidden&&tab=='dash'&&!document.hidden)render()},60000);
+start();
+}
+</script>
+</body>
+</html>
