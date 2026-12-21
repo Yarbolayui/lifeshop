@@ -1,5 +1,7 @@
 # 生活用品商店（正式版）
 
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/Yarbolayui/lifeshop)
+
 手機版購物前台，加上老闆用的後台。
 
 - **前台**：LINE 登入、商品分類、規格選擇、購物車，結帳可選配送和付款方式，「我的訂單」可以看到貨態和匯款資訊。
@@ -165,7 +167,7 @@ npm i -g pm2 && pm2 start server.js --name shop && pm2 save && pm2 startup
 1. 把整個專案上傳到 GitHub 的**公開** repo，例如 `你的帳號/lifeshop`。`.env`、`data/`、`uploads/` 已經被 `.gitignore` 排除，不會上傳密碼和資料。
 2. 組出一鍵部署連結，傳給老闆：
    ```
-   https://render.com/deploy?repo=https://github.com/你的帳號/lifeshop
+   https://render.com/deploy?repo=https://github.com/Yarbolayui/lifeshop
    ```
 3. 把《網路商店架站說明（老闆手機版）》一起給他。
 
