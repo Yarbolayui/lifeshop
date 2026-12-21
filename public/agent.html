@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>代理後台</title>
+<link rel="stylesheet" href="/style.css">
+<style>
+#top{position:sticky;top:0;z-index:30;background:var(--deep);color:#fff;display:flex;gap:10px;align-items:center;justify-content:space-between;padding:8px 14px;flex-wrap:wrap}
+#top b{font-size:16px}
+#top .lv{background:var(--sun);color:#1f2430;border-radius:999px;padding:0 9px;font-size:13px;font-weight:900;margin-right:6px}
+#top button,#top a{color:#fff;background:transparent;border:1px solid #ffffff40;min-height:38px;font-size:14px;border-radius:10px;padding:0 12px;text-decoration:none;display:inline-grid;place-items:center}
+main{max-width:960px;margin:0 auto;padding:14px}
+#tabs{display:flex;gap:6px;overflow-x:auto;padding-bottom:10px}
+#tabs button{flex:none}
+#tabs button[aria-pressed=true]{background:var(--deep);color:#fff;border-color:var(--deep);font-weight:700}
+.dot{background:var(--bad);color:#fff;font-size:12px;border-radius:999px;padding:0 7px;margin-left:6px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.kpi{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px 14px}
+.kpi b{display:block;font-size:26px;font-weight:900;line-height:1.15;margin-top:2px}
+.kpi.hot{background:var(--main);color:#fff;border:0}.kpi.hot .mute{color:#fff}
+.lv{display:inline-block;min-width:24px;text-align:center;background:var(--soft);color:var(--main);border-radius:999px;padding:0 8px;font-size:13px;font-weight:900}
+.card .og{display:grid;gap:4px;margin:8px 0;font-size:15px}
+.card .og span.mute{display:inline-block;width:5.5em}
+.acts{border-top:1px solid var(--line);padding-top:10px;margin-top:8px}
+.acts:not(:has(*)){display:none}
+.url{display:flex;gap:8px;align-items:center;background:var(--soft);border-radius:10px;padding:8px 10px;font-size:14px;margin:8px 0}
+.url code{flex:1;overflow-wrap:anywhere}
+.url button{min-height:36px;flex:none}
+.pick{display:grid;grid-template-columns:auto 56px minmax(0,1fr);gap:10px;align-items:start;padding:10px 0;border-bottom:1px solid var(--line)}
+.pick .thumb,.trow .thumb{width:56px;height:56px;border-radius:10px;object-fit:cover;font-size:11px}
+.pick .fields{display:none;grid-column:2/-1;gap:8px;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+.pick.on .fields{display:grid}
+.pick.on{background:var(--soft);border-radius:12px;padding:10px}
+.pick .fields label{margin:0}
+.warn{color:var(--bad);font-weight:700}
+.tree .node{display:flex;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.tree .node .who{flex:1 1 180px}
+.ptable td,.ptable th{padding:8px 6px}
+details.ag{border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin:8px 0}
+details.ag summary{cursor:pointer;font-weight:700}
+#login{max-width:380px;margin:12vh auto;padding:16px}
+.sheet>div{max-height:90vh}
+</style>
+</head>
+<body>
+<div id="login" hidden>
+  <form class="box" id="lgf"><h1 style="margin:0 0 8px;font-size:28px">代理後台</h1>
+    <label for="un">帳號</label><input id="un" autocomplete="username" autocapitalize="none" required>
+    <label for="pw">密碼</label><input id="pw" type="password" autocomplete="current-password" required>
+    <button class="pri" style="width:100%;margin-top:14px">登入</button><p class="mute" id="lgErr"></p></form>
+</div>
+<div id="app" hidden>
+  <header id="top"><b><span class="lv" id="myLv"></span><span id="myName"></span></b><div class="row" id="topBtns"><button id="logout">登出</button></div></header>
+  <main><nav id="tabs"></nav><div id="v"><p class="mute">載入中…</p></div></main>
+</div>
+<div id="modal"></div>
+<div id="toast" role="status"></div>
+
+<script>
+{
+const $=s=>document.querySelector(s);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const money=n=>'$'+Math.round(n).toLocaleString('zh-TW');
+const pad=n=>String(n).padStart(2,'0');
+const fmt=t=>{const d=new Date(t);return `${d.getMonth()+1}/${d.getDate()} ${pad(d.getHours())}:${pad(d.getMinutes())}`};
+const STATUSES=['待出貨','待面交','已出貨','運送中','已到店','已送達','已取貨','已完成','未取貨','已取消'];
+const STC={'待出貨':['#fff4d6','#8a6200'],'待面交':['#fff4d6','#8a6200'],'已出貨':['#e6efff','#2450b8'],'運送中':['#e6efff','#2450b8'],'已到店':['#e2f6ec','#13744d'],'未取貨':['#fde6e6','#a33'],'已取消':['#fde6e6','#a33']};
+const stb=s=>{const c=STC[s]||['#ececec','#555'];return `<span class="st" style="background:${c[0]};color:${c[1]}">${esc(s)}</span>`};
+const payBadge=o=>o.payment!='transfer'||o.status=='已取消'?'':o.pay_status=='已付款'?'<span class="st" style="background:#e2f6ec;color:#13744d">已收款</span>':o.pay_status=='待確認'?'<span class="st" style="background:#ffe1d8;color:#b3381a">匯款待確認</span>':'<span class="st" style="background:#fde6e6;color:#a33">尚未匯款</span>';
+const img=(src,name,cls='thumb')=>src?`<img class="${cls}" src="${esc(src)}" alt="">`:`<div class="${cls} ph">${esc((name||'').slice(0,4))}</div>`;
+const chk=(id,on,label)=>`<label class="chk"><input type="checkbox" id="${id}" ${on?'checked':''}> ${label}</label>`;
+function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(toast.h);toast.h=setTimeout(()=>t.classList.remove('on'),2600)}
+async function api(url,opt={}){
+  const isForm=opt.body instanceof FormData;
+  const r=await fetch('/agent/api'+url,{credentials:'same-origin',...opt,headers:isForm?{}:{'Content-Type':'application/json'}});
+  const j=await r.json().catch(()=>({}));
+  if(r.status==401&&url!='/login'){showLogin();throw new Error('請重新登入')}
+  if(!r.ok)throw new Error(j.error||'發生錯誤');
+  return j;
+}
+const put=(u,b)=>api(u,{method:'PUT',body:JSON.stringify(b)});
+const post=(u,b)=>api(u,{method:'POST',body:JSON.stringify(b||{})});
+async function shrink(file,max=1200,q=.8){
+  if(!/^image\//.test(file.type))throw new Error('請選擇圖片檔');
+  let src;try{src=await createImageBitmap(file,{imageOrientation:'from-image'})}catch{src=await new Promise((ok,no)=>{const i=new Image();i.onload=()=>ok(i);i.onerror=()=>no(new Error('這張圖片無法讀取，請換一張'));i.src=URL.createObjectURL(file)})}
+  const k=Math.min(1,max/Math.max(src.width,src.height)),c=document.createElement('canvas');c.width=Math.round(src.width*k);c.height=Math.round(src.height*k);
+  const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.drawImage(src,0,0,c.width,c.height);
+  const b=await new Promise(ok=>c.toBlob(ok,'image/jpeg',q));if(!b)throw new Error('圖片壓縮失敗');return b;
+}
+async function uploadImage(file){const fd=new FormData();fd.append('image',await shrink(file),'photo.jpg');return (await api('/upload',{method:'POST',body:fd})).url}
+const linkUrl=slug=>`${location.origin}/s/${slug}`;
+
+let ME=null,tab=(location.hash.slice(1)||'dash'),scope='mine',ofilter='全部',dash=null;
+const TABS=[['dash','總覽'],['links','我的連結'],['orders','訂單'],['team','團隊與價格'],['pay','收款設定'],['acct','帳號']];
+
+function showLogin(){$('#app').hidden=true;$('#login').hidden=false;$('#un').focus()}
+$('#lgf').onsubmit=async e=>{e.preventDefault();try{await api('/login',{method:'POST',body:JSON.stringify({username:$('#un').value.trim(),password:$('#pw').value})});$('#pw').value='';$('#login').hidden=true;start()}catch(err){$('#lgErr').textContent=err.message}};
+$('#logout').onclick=async()=>{await post('/logout');showLogin()};
+
+async function renderTabs(){
+  dash=await api('/dash');
+  const n=dash.pending+dash.payCheck;
+  $('#tabs').innerHTML=TABS.map(([k,l])=>`<button data-tab="${k}" aria-pressed="${k==tab}">${l}${k=='orders'&&n?`<span class="dot">${n}</span>`:''}</button>`).join('');
+}
+
+async function render(){
+  try{await renderTabs()}catch{return}
+  const v=$('#v');
+  try{
+  if(tab=='dash'){
+    const d=dash;
+    v.innerHTML=`<div class="kpis">
+      <div class="kpi hot"><span class="mute">待處理訂單</span><b>${d.pending} 筆</b>${d.payCheck?`<span>匯款待確認 ${d.payCheck} 筆</span>`:''}</div>
+      <div class="kpi"><span class="mute">本月我的營收</span><b>${money(d.month.rev)}</b><span class="mute">${d.month.n} 筆訂單</span></div>
+      <div class="kpi"><span class="mute">本月我的利潤</span><b>${money(d.month.profit)}</b><span class="mute">售價 − 拿貨價</span></div>
+      ${d.team.members?`<div class="kpi"><span class="mute">本月下線營收</span><b>${money(d.team.rev)}</b><span class="mute">${d.team.members} 位下線、${d.team.n} 筆</span></div>
+      <div class="kpi"><span class="mute">本月從下線賺</span><b>${money(d.team.fromTeam)}</b><span class="mute">下線拿貨價 − 我的拿貨價</span></div>`:''}
+    </div>
+    <div class="box" style="margin-top:12px"><b>開始賣東西</b>
+      <p>1. 到「收款設定」填好配送方式和匯款帳戶 → 2. 到「我的連結」建立商店頁 → 3. 把連結傳給客人，有訂單會出現在「訂單」。</p>
+      ${ME.line_bound?'':'<p class="mute">想在 LINE 收到新訂單通知？到「帳號」綁定 LINE。</p>'}
+      ${ME.is_root?'':`<p class="mute">你的上線：${esc(ME.parent.level)} ${esc(ME.parent.name)}。商品的拿貨價由上線設定，沒有拿貨價的商品不能賣。</p>`}
+      <div class="row wrap"><button class="pri" data-go="links">建立商店頁連結</button>${d.links?`<span class="mute">目前有 ${d.links} 個上架中的連結</span>`:''}</div></div>`;
+  }
+  else if(tab=='links'){
+    const list=await api('/links');
+    v.innerHTML=`<div class="tb row wrap" style="margin-bottom:10px"><button class="pri" id="newLink">建立新連結</button><span class="mute">一個連結可以放多項商品，價格和圖片可以自訂</span></div>
+    ${list.map(l=>`<div class="box card"><div class="row wrap" style="justify-content:space-between"><b style="font-size:18px">${esc(l.title)}</b>${l.active?'<span class="st" style="background:#e2f6ec;color:#13744d">上架中</span>':'<span class="st" style="background:#ececec;color:#555">已關閉</span>'}</div>
+      <div class="url"><code>${esc(linkUrl(l.slug))}</code><button data-copy="${esc(linkUrl(l.slug))}">複製</button></div>
+      <div class="mute">${l.items.length} 項商品｜${l.orders} 筆訂單</div>
+      <div class="og">${l.items.map(i=>`<div class="tot"><span>${esc(i.title||i.pname||'（商品已刪除）')}${i.pactive===0?'<span class="warn">（已下架）</span>':''}</span><span>${money(i.price)}</span></div>`).join('')}</div>
+      <div class="row wrap acts"><button data-edit="${l.id}">編輯</button><button data-toggle="${l.id}" data-on="${l.active?0:1}">${l.active?'關閉連結':'重新上架'}</button><a href="${esc(linkUrl(l.slug))}" target="_blank" rel="noopener" class="mute">預覽</a><button data-del="${l.id}" style="margin-left:auto;color:var(--bad)">刪除</button></div></div>`).join('')||'<p class="box mute">還沒有連結，按上面「建立新連結」開始。</p>'}`;
+    v._links=list;
+  }
+  else if(tab=='orders'){
+    const list=await api(`/orders?scope=${scope}&status=${encodeURIComponent(ofilter)}`);
+    v.innerHTML=`<div class="row wrap" style="margin-bottom:10px"><select id="scope" style="width:auto" aria-label="範圍"><option value="mine" ${scope=='mine'?'selected':''}>我的訂單</option><option value="team" ${scope=='team'?'selected':''}>下線的訂單（只能看）</option></select>
+      <select id="of" style="width:auto" aria-label="狀態">${['全部','待確認收款',...STATUSES].map(s=>`<option ${s==ofilter?'selected':''}>${s}</option>`).join('')}</select></div>
+    ${list.map(o=>{const i=o.flow.indexOf(o.status),next=i>=0&&i<o.flow.length-1?o.flow[i+1]:'',mine=scope=='mine';return`<div class="box card">
+      <div class="row wrap" style="justify-content:space-between"><b style="font-size:17px">${esc(o.id)}</b><div class="row">${stb(o.status)}${payBadge(o)}</div></div>
+      <div class="mute">${fmt(o.created_at)}｜${esc(o.delivery_label)}｜${esc(o.pay_label)}${mine?'':`｜賣家 ${esc(o.seller_level)} ${esc(o.seller)}`}</div>
+      <div class="og">
+        <div><span class="mute">收件人</span><b>${esc(o.name)}</b> <a href="tel:${esc(o.phone)}">${esc(o.phone)}</a></div>
+        <div><span class="mute">${o.delivery=='cvs'?'7-11 門市':o.delivery=='home'?'地址':'面交地點'}</span>${o.delivery=='cvs'?`${esc(o.store_name)}門市（${esc(o.store_id)}）`:o.delivery=='home'?esc(o.address):esc(o.meet)}</div>
+        <div><span class="mute">商品</span>${o.items.map(x=>`${esc(x.title)}${x.spec?'('+esc(x.spec)+')':''} ×${x.qty}`).join('、')}</div>
+        <div><span class="mute">金額</span><b>${money(o.total)}</b>（含運 ${money(o.ship_fee)}）</div>
+        <div><span class="mute">拿貨成本</span>${money(o.cost_total)}｜利潤 <b>${money(o.subtotal-o.cost_total)}</b></div>
+        ${o.note?`<div><span class="mute">備註</span>${esc(o.note)}</div>`:''}
+        ${o.tracking_no?`<div><span class="mute">物流單號</span>${esc(o.tracking_no)}</div>`:''}
+        ${o.pay_ref?`<div><span class="mute">匯款後五碼</span><b>${esc(o.pay_ref)}</b></div>`:''}
+      </div>
+      ${mine?`<div class="row wrap acts">
+        ${o.payment=='transfer'&&['待付款','待確認'].includes(o.pay_status)&&o.status!='已取消'?`<button class="pri" data-paid="${esc(o.id)}">確認收到匯款</button>`:''}
+        ${o.status=='待出貨'?`<input data-tkin="${esc(o.id)}" placeholder="物流單號" aria-label="物流單號" style="flex:1 1 160px"><button class="dark" data-ship="${esc(o.id)}">出貨</button>`:''}
+        ${next&&o.status!='待出貨'?`<button class="dark" data-adv="${esc(o.id)}" data-to="${esc(next)}">標記為「${esc(next)}」</button>`:''}
+        ${o.status=='已到店'?`<button data-adv="${esc(o.id)}" data-to="未取貨">逾期未取</button>`:''}
+        ${['待出貨','待面交'].includes(o.status)?`<button data-cx="${esc(o.id)}">取消訂單</button>`:''}
+      </div>`:''}</div>`}).join('')||'<p class="box mute">沒有符合的訂單</p>'}`;
+  }
+  else if(tab=='team'){
+    const [team,pr]=await Promise.all([api('/team'),api('/prices')]);
+    const byId=Object.fromEntries(team.map(t=>[t.id,t]));
+    const depth=t=>{let d=0,p=t;while(p&&p.parent_id&&byId[p.parent_id]&&p.id!=ME.id){d++;p=byId[p.parent_id]}return d};
+    // 依樹狀順序排列
+    const order=[];const walk=id=>{order.push(byId[id]);team.filter(t=>t.parent_id==id).forEach(t=>walk(t.id))};walk(ME.id);
+    const myCost=pid=>pr.costs[ME.id]?.[pid];
+    v.innerHTML=`<form class="box" id="addf"><b>新增下線（${String.fromCharCode(ME.level.charCodeAt(0)+1)} 級）</b>
+      <div class="pform" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:0 10px">
+        <div><label for="nName">名稱</label><input id="nName" maxlength="30" required placeholder="例如：小美"></div>
+        <div><label for="nUser">登入帳號</label><input id="nUser" maxlength="20" required autocapitalize="none" placeholder="英文或數字，至少 3 字"></div>
+        <div><label for="nPw">初始密碼</label><input id="nPw" minlength="8" required placeholder="至少 8 個字"></div></div>
+      <button class="pri" style="margin-top:10px">新增</button><p class="mute">新增後把帳號、密碼和後台網址 ${esc(location.origin)}/agent 傳給對方，請他登入後自己改密碼。</p></form>
+    <div class="box tree"><b>我的團隊</b>
+      ${order.map(t=>`<div class="node" style="padding-left:${depth(t)*18}px"><div class="who"><span class="lv">${esc(t.level)}</span> <b>${esc(t.name)}</b>${t.me?'（我）':''} <span class="mute">@${esc(t.username)}${t.line_bound?'・已綁 LINE':''}${t.active?'':'・<span class="warn">已停用</span>'}</span>
+        <div class="mute">累計 ${t.n} 筆訂單、${money(t.rev)}</div></div>
+        ${t.me?'':`<div class="row wrap">${t.parent_id==ME.id?`<button class="dark" data-cost="${t.id}">設定拿貨價</button>`:''}<button data-reset="${t.id}">重設密碼</button><button data-act="${t.id}" data-on="${t.active?0:1}">${t.active?'停用':'啟用'}</button></div>`}</div>`).join('')}</div>
+    <div class="box"><b>價格總覽</b><p class="mute" style="margin:4px 0">你看得到自己和所有下線的拿貨價、商店頁售價；上線看得到你的，你看不到上線的。</p>
+      ${order.map(t=>{const c=pr.costs[t.id]||{},s=pr.sale[t.id]||{},rows=pr.products.filter(p=>t.id==ME.id&&ME.is_root?s[p.id]:(c[p.id]!=null||s[p.id]));return`<details class="ag" ${t.me?'open':''}><summary><span class="lv">${esc(t.level)}</span> ${esc(t.name)}${t.me?'（我）':''}<span class="mute">｜${rows.length} 項商品</span></summary>
+        ${rows.length?`<table class="ptable"><thead><tr><th>商品</th><th>拿貨價</th><th>售價</th></tr></thead><tbody>${rows.map(p=>`<tr><td>${esc(p.name)}</td><td>${t.id==ME.id&&ME.is_root?'—':c[p.id]!=null?money(c[p.id]):'<span class="mute">未設定</span>'}</td><td>${s[p.id]?(s[p.id][0]==s[p.id][1]?money(s[p.id][0]):money(s[p.id][0])+'～'+money(s[p.id][1])):'<span class="mute">沒上架</span>'}${s[p.id]&&c[p.id]!=null&&s[p.id][0]<c[p.id]?' <span class="warn">低於拿貨價</span>':''}</td></tr>`).join('')}</tbody></table>`:`<p class="mute">${t.id==ME.id&&ME.is_root?'還沒在商店頁上架商品':'還沒有可賣的商品'}</p>`}</details>`}).join('')}</div>`;
+    v._pr=pr;v._team=team;
+  }
+  else if(tab=='pay'){
+    const p=ME.settings;
+    const fee=(id,val)=>`<label for="${id}">運費</label><input id="${id}" type="number" min="0" value="${val}" style="max-width:160px">`;
+    v.innerHTML=`<form id="pyf">
+      <div class="box"><b>商店名稱</b><label for="shopName">客人在商店頁看到的名稱（留空就用你的代理名稱）</label><input id="shopName" maxlength="30" value="${esc(p.shop_name)}"></div>
+      <div class="box"><b>7-11 取貨</b>${chk('cvsOn',p.cvs.on,'開放 7-11 取貨')}${fee('cvsFee',p.cvs.fee)}<label>付款方式</label>${chk('cvsCod',p.cvs.cod,'取貨付款')}${chk('cvsTr',p.cvs.transfer,'銀行匯款')}
+        <p class="mute">客人會填門市名稱和店號，你用 7-11 交貨便（賣貨便 App 或 ibon）寄出。</p></div>
+      <div class="box"><b>宅配到府</b>${chk('homeOn',p.home.on,'開放宅配')}${fee('homeFee',p.home.fee)}<label>付款方式</label>${chk('homeCod',p.home.cod,'貨到付款')}${chk('homeTr',p.home.transfer,'銀行匯款')}</div>
+      <div class="box"><b>面交</b>${chk('meetOn',p.meet.on,'開放面交（免運費）')}<label>付款方式</label>${chk('meetCash',p.meet.cash,'面交付現')}${chk('meetTr',p.meet.transfer,'銀行匯款')}
+        <label for="meetPlaces">面交地點（一行一個）</label><textarea id="meetPlaces" rows="3">${esc(p.meet.places)}</textarea></div>
+      <div class="box"><b>匯款帳戶</b>
+        <div class="row" style="gap:10px"><div style="flex:1"><label for="bCode">銀行代碼</label><input id="bCode" inputmode="numeric" maxlength="3" value="${esc(p.bank.code)}"></div><div style="flex:2"><label for="bName">銀行名稱</label><input id="bName" maxlength="30" value="${esc(p.bank.name)}"></div></div>
+        <label for="bAcc">帳號</label><input id="bAcc" inputmode="numeric" maxlength="20" value="${esc(p.bank.account)}">
+        <label for="bHolder">戶名</label><input id="bHolder" maxlength="30" value="${esc(p.bank.holder)}">
+        <label for="tDays">幾天沒匯款自動取消（0 = 不取消）</label><input id="tDays" type="number" min="0" max="30" value="${p.transferDays}" style="max-width:160px"></div>
+      <button class="pri" style="width:100%">儲存收款設定</button></form>`;
+  }
+  else if(tab=='acct'){
+    v.innerHTML=`<div class="box"><b>LINE 通知</b>
+      ${ME.line_bound?`<p>已綁定 LINE，有新訂單和匯款回報時會通知你。</p><button id="unbind">解除綁定</button>`
+      :`<p>綁定後，有新訂單會傳 LINE 給你：</p><ol><li>用 LINE 加商店的官方帳號為好友（帳號請問總部）</li><li>在聊天室傳送：<b style="font-size:20px">綁定 ${esc(ME.bind_code)}</b></li><li>收到「綁定成功」就完成了，回到這頁重新整理即可</li></ol>
+        <div class="url"><code>綁定 ${esc(ME.bind_code)}</code><button data-copy="綁定 ${esc(ME.bind_code)}">複製</button></div>
+        ${ME.line_ready?'':'<p class="mute">（總部尚未設定 LINE 官方帳號，暫時無法綁定）</p>'}`}</div>
+    <form class="box" id="pwf"><b>修改密碼</b>
+      <label for="oldPw">目前密碼</label><input id="oldPw" type="password" autocomplete="current-password" required>
+      <label for="newPw">新密碼（至少 8 個字）</label><input id="newPw" type="password" autocomplete="new-password" minlength="8" required>
+      <button class="pri" style="margin-top:12px">修改密碼</button></form>
+    <div class="box"><b>我的帳號</b><div class="tot"><span>等級</span><span>${esc(ME.level)}</span></div><div class="tot"><span>名稱</span><span>${esc(ME.name)}</span></div><div class="tot"><span>登入帳號</span><span>${esc(ME.username)}</span></div>${ME.parent?`<div class="tot"><span>上線</span><span>${esc(ME.parent.level)} ${esc(ME.parent.name)}</span></div>`:''}</div>`;
+  }
+  }catch(err){v.innerHTML=`<p class="box">${esc(err.message)}</p>`}
+}
+
+// ---------- 連結編輯器 ----------
+async function linkEditor(link){
+  const pr=await api('/prices'),mine=pr.costs[ME.id]||{};
+  const prods=pr.products.filter(p=>ME.is_root||mine[p.id]!=null);
+  if(!prods.length){toast('上線還沒給你任何商品的拿貨價，暫時不能建立連結');return}
+  const sel=Object.fromEntries((link?.items||[]).map(i=>[i.product_id,{price:i.price,title:i.title,image:i.image}]));
+  $('#modal').innerHTML=`<div class="sheet" id="sh"><div role="dialog" aria-label="編輯連結" style="width:min(640px,100%)">
+    <h2 style="margin:0 0 6px;font-size:22px">${link?'編輯連結':'建立新連結'}</h2>
+    <label for="lTitle">連結標題（客人會看到）</label><input id="lTitle" maxlength="40" value="${esc(link?.title||'')}" placeholder="例如：小美的生活好物">
+    <label for="lNote">給客人的說明（選填）</label><textarea id="lNote" rows="2" maxlength="500">${esc(link?.note||'')}</textarea>
+    <label>選擇商品、設定售價</label>
+    <div id="picks">${prods.map(p=>{const s=sel[p.id],c=mine[p.id]??0;return`<div class="pick ${s?'on':''}" data-pid="${p.id}">
+      <input type="checkbox" data-pk="${p.id}" ${s?'checked':''} aria-label="選擇 ${esc(p.name)}" style="width:22px;height:22px;margin-top:16px">
+      ${img(s?.image||p.image,p.name)}
+      <div><b>${esc(p.name)}</b><div class="mute">${ME.is_root?'總部':'拿貨價 '+money(c)}｜建議售價 ${money(p.price)}</div></div>
+      <div class="fields">
+        <div><label for="pp${p.id}">售價</label><input id="pp${p.id}" type="number" min="${c}" value="${s?s.price:Math.max(c,p.price)}"></div>
+        <div><label for="pt${p.id}">顯示名稱（選填）</label><input id="pt${p.id}" maxlength="60" value="${esc(s?.title||'')}" placeholder="${esc(p.name)}"></div>
+        <div style="grid-column:1/-1"><label for="pi${p.id}">自訂圖片（選填，不換就用原圖）</label><input id="pi${p.id}" type="file" accept="image/*" data-img="${p.id}"><input type="hidden" id="pu${p.id}" value="${esc(s?.image||'')}"></div>
+      </div></div>`}).join('')}</div>
+    <div class="row" style="margin-top:14px;position:sticky;bottom:-18px;background:var(--card);padding:10px 0"><button class="pri" style="flex:1" id="lSave">儲存連結</button><button id="lCancel">取消</button></div>
+  </div></div>`;
+  const m=$('#modal');
+  m.onclick=e=>{if(e.target.id=='sh'||e.target.id=='lCancel')m.innerHTML=''};
+  m.onchange=async e=>{
+    const t=e.target;
+    if(t.dataset.pk)t.closest('.pick').classList.toggle('on',t.checked);
+    if(t.dataset.img&&t.files[0]){const id=t.dataset.img;toast('圖片處理中…');try{const u=await uploadImage(t.files[0]);$('#pu'+id).value=u;t.closest('.pick').querySelector('.thumb').outerHTML=img(u,'');toast('圖片已上傳')}catch(err){toast(err.message)}}
+  };
+  $('#lSave').onclick=async()=>{
+    const items=[...m.querySelectorAll('[data-pk]:checked')].map(c=>{const id=c.dataset.pk;return{product_id:+id,price:+$('#pp'+id).value,title:$('#pt'+id).value.trim(),image:$('#pu'+id).value}});
+    const body={title:$('#lTitle').value.trim(),note:$('#lNote').value.trim(),items};
+    try{
+      if(link)await put('/links/'+link.id,body);else{const r=await post('/links',body);navigator.clipboard?.writeText(linkUrl(r.slug)).catch(()=>{})}
+      m.innerHTML='';toast(link?'連結已更新':'連結已建立，網址已複製');tab='links';render();
+    }catch(err){toast(err.message)}
+  };
+}
+
+// ---------- 設定下線拿貨價 ----------
+function costEditor(kidId){
+  const pr=$('#v')._pr,kid=$('#v')._team.find(t=>t.id==kidId),mine=pr.costs[ME.id]||{},theirs=pr.costs[kidId]||{};
+  const prods=pr.products.filter(p=>ME.is_root||mine[p.id]!=null);
+  $('#modal').innerHTML=`<div class="sheet" id="sh"><div role="dialog" aria-label="設定拿貨價" style="width:min(560px,100%)">
+    <h2 style="margin:0 0 6px;font-size:22px">設定 ${esc(kid.level)} ${esc(kid.name)} 的拿貨價</h2>
+    <p class="mute">留空 = 不讓他賣這項商品。拿貨價不能低於你自己的拿貨價。</p>
+    ${prods.map(p=>`<div class="trow row" style="padding:8px 0;border-bottom:1px solid var(--line)">${img(p.image,p.name)}<div style="flex:1"><b>${esc(p.name)}</b><div class="mute">${ME.is_root?'建議售價 '+money(p.price):'我的拿貨價 '+money(mine[p.id])}</div></div>
+      <input type="number" min="${ME.is_root?0:mine[p.id]}" data-kc="${p.id}" value="${theirs[p.id]??''}" placeholder="不賣" aria-label="${esc(p.name)} 拿貨價" style="width:110px"></div>`).join('')||'<p class="mute">你還沒有可以給下線的商品</p>'}
+    <div class="row" style="margin-top:14px"><button class="pri" style="flex:1" id="cSave">儲存</button><button id="cCancel">取消</button></div></div></div>`;
+  const m=$('#modal');
+  m.onclick=e=>{if(e.target.id=='sh'||e.target.id=='cCancel')m.innerHTML=''};
+  $('#cSave').onclick=async()=>{
+    const costs={};m.querySelectorAll('[data-kc]').forEach(i=>costs[i.dataset.kc]=i.value===''?null:+i.value);
+    try{const r=await put('/costs/'+kidId,{costs});if(r.errors.length){toast(r.errors[0])}else{m.innerHTML='';toast('拿貨價已儲存');render()}}catch(err){toast(err.message)}
+  };
+}
+
+$('#tabs').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;tab=b.dataset.tab;history.replaceState(null,'','#'+tab);render()});
+$('#v').addEventListener('click',async e=>{
+  const b=e.target.closest('button');if(!b)return;
+  try{
+    if(b.dataset.go){tab=b.dataset.go;render()}
+    if(b.dataset.copy!=null){try{await navigator.clipboard.writeText(b.dataset.copy);toast('已複製')}catch{toast('請長按文字自行複製')}}
+    if(b.id=='newLink')linkEditor(null);
+    if(b.dataset.edit)linkEditor($('#v')._links.find(l=>l.id==b.dataset.edit));
+    if(b.dataset.toggle){await put('/links/'+b.dataset.toggle,{active:b.dataset.on=='1'});render()}
+    if(b.dataset.del){if(!b.dataset.sure){b.dataset.sure=1;b.textContent='確定刪除？';return}const r=await api('/links/'+b.dataset.del,{method:'DELETE'});toast(r.archived?'這個連結有訂單，已改為關閉':'已刪除');render()}
+    if(b.dataset.ship){const id=b.dataset.ship,tk=document.querySelector(`[data-tkin="${CSS.escape(id)}"]`)?.value.trim()||'';if(!tk&&!b.dataset.sure){b.dataset.sure=1;b.textContent='沒填單號，確定出貨？';return}b.disabled=true;await post(`/orders/${encodeURIComponent(id)}/ship`,{tracking_no:tk});toast(`${id} 已出貨`);render()}
+    if(b.dataset.adv){b.disabled=true;await post(`/orders/${encodeURIComponent(b.dataset.adv)}/advance`,{to:b.dataset.to});toast(`已更新為「${b.dataset.to}」`);render()}
+    if(b.dataset.paid){if(!b.dataset.sure){b.dataset.sure=1;b.textContent='確定已入帳？';return}await post(`/orders/${encodeURIComponent(b.dataset.paid)}/paid`);toast('已確認收款');render()}
+    if(b.dataset.cx){if(!b.dataset.sure){b.dataset.sure=1;b.textContent='確定取消？';b.style.color='var(--bad)';return}await post(`/orders/${encodeURIComponent(b.dataset.cx)}/cancel`);toast('訂單已取消');render()}
+    if(b.dataset.cost)costEditor(+b.dataset.cost);
+    if(b.dataset.act){await put('/team/'+b.dataset.act,{active:b.dataset.on=='1'});toast(b.dataset.on=='1'?'已啟用':'已停用，他的商店頁也會關閉');render()}
+    if(b.dataset.reset){const pw=Math.random().toString(36).slice(2,10);if(!b.dataset.sure){b.dataset.sure=1;b.textContent='確定重設？';return}await put('/team/'+b.dataset.reset,{password:pw});
+      $('#modal').innerHTML=`<div class="sheet mid" id="sh"><div><h2 style="margin:0 0 8px;font-size:22px">新密碼</h2><p>請把這組密碼私訊給對方，並請他登入後自己修改：</p><div class="url"><code style="font-size:22px">${pw}</code><button id="cpw">複製</button></div><button class="dark" style="width:100%" id="cls">完成</button></div></div>`;
+      $('#modal').onclick=async ev=>{if(ev.target.id=='cpw'){try{await navigator.clipboard.writeText(pw);toast('已複製')}catch{}}if(ev.target.id=='sh'||ev.target.id=='cls')$('#modal').innerHTML=''};render()}
+    if(b.id=='unbind'){await post('/me/line/unbind');ME=await api('/me');toast('已解除綁定');render()}
+  }catch(err){toast(err.message);b.disabled=false}
+});
+$('#v').addEventListener('change',e=>{const t=e.target;if(t.id=='scope'){scope=t.value;render()}if(t.id=='of'){ofilter=t.value;render()}});
+$('#v').addEventListener('submit',async e=>{
+  e.preventDefault();const f=e.target;
+  try{
+    if(f.id=='addf'){await post('/team',{name:$('#nName').value.trim(),username:$('#nUser').value.trim(),password:$('#nPw').value});toast('下線已新增，記得幫他設定拿貨價');render()}
+    if(f.id=='pwf'){await put('/me/password',{old:$('#oldPw').value,password:$('#newPw').value});f.reset();toast('密碼已修改')}
+    if(f.id=='pyf'){const g=id=>$('#'+id).checked,n=id=>+$('#'+id).value;
+      const r=await put('/me/settings',{shop_name:$('#shopName').value,cvs:{on:g('cvsOn'),fee:n('cvsFee'),cod:g('cvsCod'),transfer:g('cvsTr')},home:{on:g('homeOn'),fee:n('homeFee'),cod:g('homeCod'),transfer:g('homeTr')},
+        meet:{on:g('meetOn'),cash:g('meetCash'),transfer:g('meetTr'),places:$('#meetPlaces').value},bank:{code:$('#bCode').value,name:$('#bName').value,account:$('#bAcc').value,holder:$('#bHolder').value},transferDays:n('tDays')});
+      ME.settings=r.value;toast('收款設定已儲存')}
+  }catch(err){toast(err.message)}
+});
+
+async function start(){
+  try{ME=await api('/me')}catch{return}
+  $('#app').hidden=false;$('#myLv').textContent=ME.level;$('#myName').textContent=ME.name;
+  if(ME.is_root&&!$('#adminLink'))$('#topBtns').insertAdjacentHTML('afterbegin','<a id="adminLink" href="/admin" target="_blank" rel="noopener">商品管理</a>');
+  render();
+}
+start();
+}
+</script>
+</body>
+</html>

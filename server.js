@@ -25,12 +25,14 @@ if (!process.env.SESSION_SECRET) {
 if (process.env.RENDER && !process.env.DB_FILE) console.warn('⚠ 資料庫沒有放在永久磁碟上（未設定 DB_FILE），重新部署後訂單和商品會消失！');
 if (!process.env.ADMIN_PASSWORD) console.warn('⚠ 尚未設定 ADMIN_PASSWORD，後台無法登入');
 
+let agentSys = null; // 代理系統（下方啟用）
 // LINE webhook 需要原始 body 驗證簽章，要放在 json parser 之前
 app.post('/webhook/line', express.raw({ type: '*/*' }), (req, res) => {
   if (!line.verifyWebhook(req.body, req.get('x-line-signature'))) return res.sendStatus(401);
   try {
     const body = JSON.parse(req.body.toString('utf8'));
     for (const ev of body.events || []) {
+      if (agentSys && agentSys.handleLineEvent(ev)) continue; // 代理綁定 LINE
       const s = ev.source || {};
       const id = s.groupId || s.roomId || s.userId;
       if (id) console.log(`[LINE webhook] ${s.type} id=${id}  ← 可以把這個 id 填進 LINE_PUSH_TO`);
@@ -558,6 +560,9 @@ function cancelUnpaid() {
 setInterval(cancelUnpaid, 10 * 6e4); setTimeout(cancelUnpaid, 5000);
 
 // 前台單頁、後台單頁
+// 代理系統：/agent 代理後台、/s/:slug 代理商店頁、/o/:token 訂單查詢
+agentSys = require('./lib/agents')(app, { db, line, upload, money, tpe, str, int, bad, now });
+
 app.get('/admin', (req, res) => res.sendFile(path.join(__dirname, 'public', 'admin.html')));
 
 app.listen(PORT, () => {

@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>商店</title>
+<link rel="stylesheet" href="/style.css">
+<style>
+#app{max-width:480px;margin:0 auto;min-height:100vh;padding-bottom:90px}
+.hero{background:var(--main);color:#fff;padding:22px 18px 18px}
+.hero .by{font-size:14px;opacity:.9}
+.hero h1{margin:6px 0 0;font-size:30px;line-height:1.1;font-weight:900}
+.hero p{margin:8px 0 0;font-size:15px;white-space:pre-line}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;padding:14px 16px}
+.pc{background:var(--card);border-radius:16px;overflow:hidden;border:1px solid var(--line);display:flex;flex-direction:column}
+.pc img,.pc .ph{width:100%;aspect-ratio:1;object-fit:cover;display:block}
+.pc>div:last-child{padding:10px 12px 12px;display:flex;flex-direction:column;gap:4px;flex:1}
+.pc h3{margin:0;font-size:15px;line-height:1.3}
+.pr{font-size:19px;font-weight:900;margin-top:auto}
+.bar{position:fixed;bottom:0;left:50%;transform:translateX(-50%);width:min(480px,100%);background:var(--card);border-top:1px solid var(--line);padding:10px 16px;display:flex;gap:10px;align-items:center;z-index:20}
+.bar b{flex:1;font-size:18px}
+.sec{padding:16px}
+.sec h2{font-size:24px;margin:4px 0 12px}
+.ci{display:flex;gap:10px;align-items:center}
+.ci img,.ci .ph{width:64px;height:64px;border-radius:10px;object-fit:cover;flex:none;font-size:12px}
+.qty{display:flex;align-items:center;gap:6px}
+.qty button{min-height:36px;width:36px;padding:0;border-radius:999px}
+.specs{display:flex;gap:8px;flex-wrap:wrap}
+.specs button[aria-pressed=true]{background:var(--soft);border-color:var(--main);color:var(--main);font-weight:700}
+.opts{display:grid;gap:8px;margin-top:10px}
+.opt{display:flex;gap:10px;align-items:center;margin:0;padding:12px;border:1px solid var(--line);border-radius:12px;font-weight:400}
+.opt.on{border-color:var(--main);background:var(--soft)}
+.opt input{width:20px;height:20px;flex:none;accent-color:var(--main)}
+</style>
+</head>
+<body>
+<div id="app"><p class="sec mute">載入中…</p></div>
+<div id="modal"></div>
+<div id="toast" role="status"></div>
+<script>
+{
+const $=s=>document.querySelector(s);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const money=n=>'$'+Math.round(n).toLocaleString('zh-TW');
+const img=(p,cls='')=>p.image?`<img src="${esc(p.image)}" alt="${esc(p.title)}" loading="lazy">`:`<div class="ph ${cls}">${esc(p.title.slice(0,6))}</div>`;
+function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(toast.h);toast.h=setTimeout(()=>t.classList.remove('on'),2400)}
+const slug=location.pathname.split('/').pop(),KEY='cart-'+slug;
+let L=null,view='home',co={},cart=[];
+try{cart=JSON.parse(localStorage.getItem(KEY)||'[]')}catch{}
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(cart))}catch{}};
+const item=id=>L.items.find(i=>i.id==id);
+async function api(url,opt={}){const r=await fetch(url,{...opt,headers:{'Content-Type':'application/json'}});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||'發生錯誤');return j}
+
+function render(){
+  cart=cart.filter(x=>item(x.id));save();
+  const n=cart.reduce((s,x)=>s+x.qty,0),sub=cart.reduce((s,x)=>s+x.qty*item(x.id).price,0);
+  const head=`<header class="hero"><div class="by">${esc(L.seller)}</div><h1>${esc(L.title)}</h1>${L.note?`<p>${esc(L.note)}</p>`:''}</header>`;
+  if(view=='home'){
+    $('#app').innerHTML=head+`<div class="grid">${L.items.map(i=>`<article class="pc">${img(i)}<div><h3>${esc(i.title)}</h3><span class="pr">${money(i.price)}</span><button class="dark" data-open="${i.id}">${i.specs.length?'選擇規格':'加入購物車'}</button></div></article>`).join('')||'<p class="mute">目前沒有商品</p>'}</div>
+      ${n?`<div class="bar"><b>${n} 件・${money(sub)}</b><button class="pri" data-view="checkout">去結帳</button></div>`:''}`;
+  }else{
+    if(!cart.length){view='home';return render()}
+    if(!L.delivery.length){$('#app').innerHTML=head+'<p class="sec">賣家還沒設定配送方式，暫時無法下單。</p>';return}
+    if(!L.delivery.some(o=>o.key==co.delivery))co.delivery=L.delivery[0].key;
+    const opt=L.delivery.find(o=>o.key==co.delivery);if(!opt.pays.includes(co.payment))co.payment=opt.pays[0];
+    const pl=p=>p=='cod'?(co.delivery=='home'?'貨到付款':'取貨付款'):p=='transfer'?'銀行匯款':'面交付現';
+    const radio=(name,val,on,label,extra)=>`<label class="opt ${on?'on':''}"><input type="radio" name="${name}" value="${esc(val)}" ${on?'checked':''}><span><b>${esc(label)}</b> <span class="mute">${extra}</span></span></label>`;
+    let place='';
+    if(co.delivery=='cvs')place=`<div class="row" style="gap:10px"><div style="flex:1"><label for="sn">取貨門市名稱</label><input id="sn" maxlength="30" placeholder="例如：中正" value="${esc(co.sn||'')}"></div><div style="flex:1"><label for="si">門市店號（6 碼）</label><input id="si" inputmode="numeric" maxlength="6" placeholder="123456" value="${esc(co.si||'')}"></div></div>
+      <p class="mute" style="margin:4px 0 0">不知道店號？到 <a href="https://emap.pcsc.com.tw/" target="_blank" rel="noopener">7-11 門市查詢</a> 搜尋就看得到</p>`;
+    else if(co.delivery=='home')place=`<label for="ad">收件地址</label><input id="ad" maxlength="120" autocomplete="street-address" value="${esc(co.ad||'')}">`;
+    else place=`<label for="mt">面交地點</label><select id="mt">${opt.places.map(p=>`<option ${p==co.mt?'selected':''}>${esc(p)}</option>`).join('')}</select>`;
+    const fee=opt.fee;
+    $('#app').innerHTML=head+`<div class="sec"><button data-view="home">← 繼續逛</button><h2 style="margin-top:12px">結帳</h2>
+      <div class="box"><b>購物車</b>${cart.map((x,k)=>{const i=item(x.id);return`<div class="ci" style="margin-top:10px">${img(i)}<div style="flex:1"><b>${esc(i.title)}</b><div class="mute">${esc(x.spec)} ${money(i.price)}</div><div class="row" style="justify-content:space-between;margin-top:4px"><div class="qty"><button data-q="${k}" data-d="-1" aria-label="減少">−</button><b>${x.qty}</b><button data-q="${k}" data-d="1" aria-label="增加">+</button></div><button data-rm="${k}" style="min-height:36px">移除</button></div></div></div>`}).join('')}</div>
+      <form id="cf">
+      <div class="box"><b>配送方式</b><div class="opts">${L.delivery.map(o=>radio('dlv',o.key,o.key==co.delivery,o.label,o.key=='meet'?'免運費':'運費 '+money(o.fee))).join('')}</div></div>
+      <div class="box"><b>付款方式</b><div class="opts">${opt.pays.map(p=>radio('pay',p,p==co.payment,pl(p),p=='transfer'?`下單後 ${L.transferDays||3} 天內匯款`:'')).join('')}</div></div>
+      <div class="box"><b>收件資料</b>${place}
+        <label for="nm">姓名</label><input id="nm" required minlength="2" maxlength="20" autocomplete="name" value="${esc(co.nm||'')}">
+        <label for="ph">手機號碼</label><input id="ph" required pattern="09[0-9]{8}" inputmode="numeric" maxlength="10" placeholder="0912345678" autocomplete="tel" value="${esc(co.ph||'')}">
+        <label for="nt">${co.delivery=='meet'?'方便面交的時間與備註':'備註'}</label><textarea id="nt" rows="2" maxlength="200">${esc(co.nt||'')}</textarea></div>
+      <div class="box"><div class="tot"><span>商品</span><span>${money(sub)}</span></div><div class="tot"><span>運費</span><span>${fee?money(fee):'免運'}</span></div><div class="tot big"><span>${co.payment=='transfer'?'應匯款':'應付金額'}</span><span>${money(sub+fee)}</span></div></div>
+      <button class="pri" style="width:100%" id="go">送出訂單</button></form></div>`;
+  }
+}
+function keep(){for(const k of ['sn','si','ad','mt','nm','ph','nt']){const e=$('#'+k);if(e)co[k]=e.value}}
+function openItem(id){
+  const i=item(id);let sp=i.specs[0]||'',q=1;
+  const draw=()=>{$('#modal').innerHTML=`<div class="sheet" id="sh"><div role="dialog" aria-label="${esc(i.title)}"><div class="ci">${img(i)}<div><b style="font-size:18px">${esc(i.title)}</b><div class="pr" style="font-size:22px">${money(i.price)}</div></div></div>
+    ${i.specs.length?`<label>規格</label><div class="specs">${i.specs.map(s=>`<button data-sp="${esc(s)}" aria-pressed="${s==sp}">${esc(s)}</button>`).join('')}</div>`:''}
+    <label>數量</label><div class="qty"><button data-qq="-1" aria-label="減少">−</button><b>${q}</b><button data-qq="1" aria-label="增加">+</button></div>
+    <div class="row" style="margin-top:16px"><button class="pri" style="flex:1" id="add">加入購物車</button><button id="cls">關閉</button></div></div></div>`};
+  draw();
+  $('#modal').onclick=e=>{const b=e.target.closest('button');if(e.target.id=='sh'||b?.id=='cls'){$('#modal').innerHTML='';return}if(!b)return;
+    if(b.dataset.sp!=null){sp=b.dataset.sp;draw()}if(b.dataset.qq){q=Math.max(1,Math.min(99,q+ +b.dataset.qq));draw()}
+    if(b.id=='add'){const ex=cart.find(x=>x.id==i.id&&x.spec==sp);if(ex)ex.qty=Math.min(99,ex.qty+q);else cart.push({id:i.id,spec:sp,qty:q});save();$('#modal').innerHTML='';toast('已加入購物車');render()}};
+}
+$('#app').addEventListener('click',e=>{
+  const b=e.target.closest('button');if(!b)return;
+  if(b.dataset.open)openItem(b.dataset.open);
+  if(b.dataset.view){keep();view=b.dataset.view;scrollTo(0,0);render()}
+  if(b.dataset.q){keep();const x=cart[b.dataset.q];x.qty=Math.max(1,Math.min(99,x.qty+ +b.dataset.d));save();render()}
+  if(b.dataset.rm){keep();cart.splice(b.dataset.rm,1);save();render()}
+});
+$('#app').addEventListener('change',e=>{const t=e.target;if(t.name=='dlv'){keep();co.delivery=t.value;render()}if(t.name=='pay'){keep();co.payment=t.value;render()}});
+$('#app').addEventListener('submit',async e=>{
+  e.preventDefault();keep();
+  const body={items:cart.map(x=>({item_id:x.id,spec:x.spec,qty:x.qty})),delivery:co.delivery,payment:co.payment,name:co.nm.trim(),phone:co.ph.trim(),note:(co.nt||'').trim(),store:{store_id:(co.si||'').trim(),store_name:(co.sn||'').trim()},address:(co.ad||'').trim(),meet:co.mt||($('#mt')?.value)};
+  const btn=$('#go');btn.disabled=true;btn.textContent='送出中…';
+  try{const r=await api(`/api/link/${slug}/orders`,{method:'POST',body:JSON.stringify(body)});cart=[];save();location.href='/o/'+r.token}
+  catch(err){toast(err.message);btn.disabled=false;btn.textContent='送出訂單'}
+});
+api('/api/link/'+slug).then(d=>{L=d;document.title=d.title;render()}).catch(e=>{$('#app').innerHTML=`<p class="sec">${esc(e.message)}</p>`});
+}
+</script>
+</body>
+</html>

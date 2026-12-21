@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>訂單查詢</title>
+<link rel="stylesheet" href="/style.css">
+<style>
+#app{max-width:480px;margin:0 auto;padding:16px}
+h1{font-size:26px;margin:4px 0 4px}
+.steps{display:flex;margin:12px 0 4px}
+.steps span{flex:1;text-align:center;font-size:12px;color:var(--mute);border-top:4px solid var(--line);padding-top:6px}
+.steps span.on{color:var(--ink);border-color:var(--main);font-weight:700}
+.paybox{background:var(--soft);border-radius:12px;padding:12px;margin:10px 0}
+.save{background:var(--sun);color:#1f2430;border-radius:12px;padding:10px 12px;font-size:15px;margin-bottom:12px}
+</style>
+</head>
+<body>
+<div id="app"><p class="mute">載入中…</p></div>
+<div id="toast" role="status"></div>
+<script>
+{
+const $=s=>document.querySelector(s);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const money=n=>'$'+Math.round(n).toLocaleString('zh-TW');
+const pad=n=>String(n).padStart(2,'0');
+const fmt=t=>{const d=new Date(t);return `${d.getMonth()+1}/${d.getDate()} ${pad(d.getHours())}:${pad(d.getMinutes())}`};
+function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(toast.h);toast.h=setTimeout(()=>t.classList.remove('on'),2400)}
+const token=location.pathname.split('/').pop();
+async function load(){
+  const r=await fetch('/api/order/'+token),o=await r.json();
+  if(!r.ok){$('#app').innerHTML=`<p>${esc(o.error||'找不到訂單')}</p>`;return}
+  const si=o.flow.indexOf(o.status),b=o.bank;
+  $('#app').innerHTML=`<div class="save">請把這個網頁加入書籤或截圖保存，之後可以用它查詢出貨進度。</div>
+    <div class="mute">${esc(o.seller)}</div><h1>訂單 ${esc(o.id)}</h1><div class="mute">${fmt(o.created_at)}｜${esc(o.delivery_label)}${o.delivery_label=='7-11 取貨'?' '+esc(o.store_name)+'門市':''}｜${esc(o.pay_label)}</div>
+    <div class="box" style="margin-top:12px"><b>目前狀態：${esc(o.status)}</b>
+      ${si>=0?`<div class="steps">${o.flow.map((s,i)=>`<span class="${i<=si?'on':''}">${s}</span>`).join('')}</div>`:''}
+      ${o.tracking_no?`<div class="mute">物流單號 ${esc(o.tracking_no)}</div>`:''}</div>
+    ${b?`<form class="paybox" id="pf"><b>請在 ${o.transferDays||3} 天內匯款，逾期訂單會自動取消</b>
+      <div class="tot"><span>銀行</span><span>${esc(b.code)} ${esc(b.name)}</span></div>
+      <div class="tot"><span>帳號</span><span><b>${esc(b.account)}</b> <button type="button" id="cp" style="min-height:32px;padding:0 10px">複製</button></span></div>
+      <div class="tot"><span>戶名</span><span>${esc(b.holder)}</span></div><div class="tot"><span>金額</span><span><b>${money(o.total)}</b></span></div>
+      <label for="ref">匯款後，填你的帳號後五碼</label><div class="row"><input id="ref" inputmode="numeric" pattern="[0-9]{5}" maxlength="5" required placeholder="12345"><button class="pri" style="flex:none">我已匯款</button></div></form>`
+      :o.payment=='transfer'&&o.status!='已取消'?`<div class="paybox">${o.pay_status=='已付款'?'已確認收到匯款，謝謝！':`已回報匯款（後五碼 ${esc(o.pay_ref)}），等待賣家確認`}</div>`:''}
+    <div class="box"><b>訂單明細</b>${o.items.map(x=>`<div class="tot"><span>${esc(x.title)}${x.spec?'（'+esc(x.spec)+'）':''} × ${x.qty}</span><span>${money(x.price*x.qty)}</span></div>`).join('')}
+      <div class="tot"><span>運費</span><span>${o.ship_fee?money(o.ship_fee):'免運'}</span></div><div class="tot big"><span>總計</span><span>${money(o.total)}</span></div></div>
+    <details class="box"><summary>訂單紀錄</summary>${o.logs.slice().reverse().map(l=>`<div class="tot"><span>${esc(l.status)} ${esc(l.note)}</span><span class="mute">${fmt(l.at)}</span></div>`).join('')}</details>`;
+  if(b)$('#cp').onclick=async()=>{try{await navigator.clipboard.writeText(b.account);toast('帳號已複製')}catch{toast('請長按帳號自行複製')}};
+  $('#pf')?.addEventListener('submit',async e=>{e.preventDefault();
+    const r=await fetch(`/api/order/${token}/paid`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ref:$('#ref').value.trim()})});const j=await r.json();
+    if(!r.ok)return toast(j.error);toast('已通知賣家');load()});
+}
+load();
+}
+</script>
+</body>
+</html>
