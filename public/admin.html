@@ -88,6 +88,19 @@ async function renderTabs(){
   $('#atabs').innerHTML=TABS.map(([k,l])=>`<button data-a="${k}" aria-pressed="${k==tab}">${l}${k=='dash'&&dash.unread?`<span class="dot">${dash.unread}</span>`:''}${k=='orders'&&(dash.pending+dash.meet+dash.payCheck)?`<span class="dot">${dash.pending+dash.meet+dash.payCheck}</span>`:''}</button>`).join('');
 }
 const payBadge=o=>o.payment!='transfer'||o.status=='已取消'?'':o.pay_status=='已付款'?'<span class="st" style="background:#e2f6ec;color:#13744d">已收款</span>':o.pay_status=='待確認'?'<span class="st" style="background:#ffe1d8;color:#b3381a">匯款待確認</span>':'<span class="st" style="background:#fde6e6;color:#a33">尚未匯款</span>';
+// 上傳前在手機上先壓縮：最長邊 1200px、JPEG 品質 0.8，手機原圖通常可從數 MB 降到 200KB 左右
+async function shrink(file,max=1200,q=.8){
+  if(!/^image\//.test(file.type))throw new Error('請選擇圖片檔');
+  let src;
+  try{src=await createImageBitmap(file,{imageOrientation:'from-image'})}
+  catch{src=await new Promise((ok,no)=>{const i=new Image();i.onload=()=>ok(i);i.onerror=()=>no(new Error('這張圖片無法讀取，請換一張（iPhone 請選 JPG 格式）'));i.src=URL.createObjectURL(file)})}
+  const w=src.width,h=src.height,k=Math.min(1,max/Math.max(w,h));
+  const c=document.createElement('canvas');c.width=Math.round(w*k);c.height=Math.round(h*k);
+  const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.drawImage(src,0,0,c.width,c.height);
+  const blob=await new Promise(ok=>c.toBlob(ok,'image/jpeg',q));
+  if(!blob)throw new Error('圖片壓縮失敗，請換一張');
+  return blob.size<file.size||file.type!=='image/jpeg'?blob:file;
+}
 const chk=(id,on,label)=>`<label class="chk"><input type="checkbox" id="${id}" ${on?'checked':''}> ${label}</label>`;
 function marqPreview(el,text,speed){const t=(text||'').split('\n').map(x=>x.trim()).filter(Boolean).join('　　｜　　');el.querySelector('span').textContent=t;el.style.setProperty('--sp',Math.max(8,t.length*({'慢':.5,'中':.32,'快':.2}[speed]||.32)+6)+'s')}
 
@@ -154,7 +167,7 @@ async function render(){
       <div><label for="pStock">庫存</label><input id="pStock" type="number" min="0" required value="${esc(p.stock)}"></div>
       <div style="grid-column:1/-1"><label for="pSpecs">規格（用逗號分開，沒有就留空）</label><input id="pSpecs" value="${esc(p.specs.join(','))}" placeholder="例如：白色,灰色"></div>
       <div style="grid-column:1/-1"><label for="pDesc">商品說明</label><textarea id="pDesc" rows="3" maxlength="2000">${esc(p.description)}</textarea></div>
-      <div><label for="pImg">商品圖片（5MB 內）</label><input id="pImg" type="file" accept="image/jpeg,image/png,image/webp"></div>
+      <div><label for="pImg">商品圖片（會自動壓縮）</label><input id="pImg" type="file" accept="image/*"></div>
       <div><label>預覽</label><img id="pPrev" class="thumb" style="width:96px;height:96px" src="${esc(p.image)}" alt="" ${p.image?'':'hidden'} data-url="${esc(p.image)}"></div>
       <div style="padding-top:34px">${chk('pOn',p.active,'上架中')}</div>
       </div><div class="row" style="margin-top:14px"><button class="pri">儲存</button><button type="button" id="pCancel">取消</button>${p.id?'<button type="button" id="pDel" style="margin-left:auto;color:var(--bad)">刪除商品</button>':''}</div></form>`:'')+
@@ -264,8 +277,13 @@ $('#av').addEventListener('change',async e=>{
   if(t.id=='oq'){oq=t.value.trim();render()}
   if(t.id=='csvF'&&t.files[0])$('#csvT').value='';
   if(t.id=='pImg'&&t.files[0]){
-    const fd=new FormData();fd.append('image',t.files[0]);
-    try{const r=await api('/upload',{method:'POST',body:fd});const im=$('#pPrev');im.src=r.url;im.dataset.url=r.url;im.hidden=false;toast('圖片已上傳')}catch(err){toast(err.message)}
+    const f=t.files[0];toast('圖片處理中…');
+    try{
+      const blob=await shrink(f);
+      const fd=new FormData();fd.append('image',blob,'photo.jpg');
+      const r=await api('/upload',{method:'POST',body:fd});const im=$('#pPrev');im.src=r.url;im.dataset.url=r.url;im.hidden=false;
+      toast(`圖片已上傳（${Math.round(f.size/1024)}KB → ${Math.round(blob.size/1024)}KB）`);
+    }catch(err){toast(err.message)}
   }
 });
 $('#av').addEventListener('input',e=>{if(['mText','mSpd'].includes(e.target.id))marqPreview($('#mPrev'),$('#mText').value,$('#mSpd').value)});
