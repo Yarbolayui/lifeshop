@@ -570,7 +570,7 @@ setInterval(cancelUnpaid, 10 * 6e4); setTimeout(cancelUnpaid, 5000);
 
 // 前台單頁、後台單頁
 // 代理系統：/agent 代理後台、/s/:slug 代理商店頁、/o/:token 訂單查詢
-agentSys = require('./lib/agents')(app, { db, line, upload, money, tpe, str, int, bad, now, getSetting, setSetting });
+agentSys = require('./lib/agents')(app, { db, line, upload, money, tpe, str, int, bad, now, getSetting, setSetting, loginReady: () => line.loginEnabled() || DEV_LOGIN() });
 
 app.get('/admin', (req, res) => res.sendFile(path.join(__dirname, 'public', 'admin.html')));
 

@@ -14,6 +14,7 @@
 .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;padding:14px 16px}
 .pc{background:var(--card);border-radius:16px;overflow:hidden;border:1px solid var(--line);display:flex;flex-direction:column}
 .pc img,.pc .ph{width:100%;aspect-ratio:1;object-fit:cover;display:block}
+.pc .ph{display:grid}
 .pc>div:last-child{padding:10px 12px 12px;display:flex;flex-direction:column;gap:4px;flex:1}
 .pc h3{margin:0;font-size:15px;line-height:1.3}
 .pr{font-size:19px;font-weight:900;margin-top:auto}
@@ -31,6 +32,10 @@
 .opt{display:flex;gap:10px;align-items:center;margin:0;padding:12px;border:1px solid var(--line);border-radius:12px;font-weight:400}
 .opt.on{border-color:var(--main);background:var(--soft)}
 .opt input{width:20px;height:20px;flex:none;accent-color:var(--main)}
+.me{display:flex;gap:8px;align-items:center;justify-content:flex-end;padding:8px 16px;font-size:14px;background:var(--card);border-bottom:1px solid var(--line)}
+.me img{width:28px;height:28px;border-radius:50%}
+.me span{flex:1}
+.me button{min-height:36px;font-size:14px}
 </style>
 </head>
 <body>
@@ -52,9 +57,15 @@ const item=id=>L.items.find(i=>i.id==id);
 async function api(url,opt={}){const r=await fetch(url,{...opt,headers:{'Content-Type':'application/json'}});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||'發生錯誤');return j}
 
 function render(){
+  if(L.need_login){
+    $('#app').innerHTML=`<header class="hero" id="hero"><div class="by">${esc(L.seller)}</div><h1>${esc(L.title)}</h1>${L.note?`<p>${esc(L.note)}</p>`:''}</header>
+      <div class="sec"><div class="box" style="text-align:center"><h2 style="margin:4px 0 8px">請先用 LINE 登入</h2><p class="mute">登入後才能瀏覽商品和下單，之後也可以隨時查詢訂單進度。</p>
+      ${L.login_ready?`<a href="/auth/line?back=${encodeURIComponent(location.pathname)}" class="linebtn" style="display:grid;place-items:center;min-height:52px;border-radius:12px;text-decoration:none;font-size:18px">用 LINE 登入</a>`:'<p class="mute">商店尚未設定 LINE 登入，請聯絡賣家。</p>'}</div></div>`;
+    setTimeout(()=>{const h=$('#hero');if(h)heroBg(h,L.banner,L.bannerText)});return;
+  }
   cart=cart.filter(x=>item(x.id));save();
   const n=cart.reduce((s,x)=>s+x.qty,0),sub=cart.reduce((s,x)=>s+x.qty*item(x.id).price,0);
-  const head=`<header class="hero" id="hero"><div class="by">${esc(L.seller)}</div><h1>${esc(L.title)}</h1>${L.note?`<p>${esc(L.note)}</p>`:''}</header>`;
+  const head=`<div class="me">${L.user.picture?`<img src="${esc(L.user.picture)}" alt="">`:''}<span>${esc(L.user.name)}</span><button data-myorders>我的訂單</button></div><header class="hero" id="hero"><div class="by">${esc(L.seller)}</div><h1>${esc(L.title)}</h1>${L.note?`<p>${esc(L.note)}</p>`:''}</header>`;
   const paint=()=>{const h=$('#hero');if(h)heroBg(h,L.banner,L.bannerText)};setTimeout(paint);
   if(view=='home'){
     $('#app').innerHTML=head+`<div class="grid">${L.items.map(i=>`<article class="pc">${img(i)}<div><h3>${esc(i.title)}</h3><span class="pr">${money(i.price)}</span><button class="dark" data-open="${i.id}">${i.specs.length?'選擇規格':'加入購物車'}</button></div></article>`).join('')||'<p class="mute">目前沒有商品</p>'}</div>
@@ -62,6 +73,7 @@ function render(){
   }else{
     if(!cart.length){view='home';return render()}
     if(!L.delivery.length){$('#app').innerHTML=head+'<p class="sec">賣家還沒設定配送方式，暫時無法下單。</p>';return}
+    if(!co.filled){const sv=L.user.saved;co.nm=co.nm||sv.name;co.ph=co.ph||sv.phone;co.sn=co.sn||sv.store_name;co.si=co.si||sv.store_id;co.ad=co.ad||sv.address;co.filled=1}
     if(!L.delivery.some(o=>o.key==co.delivery))co.delivery=L.delivery[0].key;
     const opt=L.delivery.find(o=>o.key==co.delivery);if(!opt.pays.includes(co.payment))co.payment=opt.pays[0];
     const pl=p=>p=='cod'?(co.delivery=='home'?'貨到付款':'取貨付款'):p=='transfer'?'銀行匯款':'面交付現';
@@ -86,6 +98,13 @@ function render(){
   }
 }
 const heroBg=(el,url,showText)=>{el.classList.toggle('pic',!!url);el.classList.toggle('notext',!!url&&!showText);el.style.backgroundImage=url?`linear-gradient(rgba(0,0,0,.05),rgba(0,0,0,${showText?.6:0})),url("${url}")`:''};
+async function myOrders(){
+  let list=[];try{list=await api(`/api/link/${slug}/my-orders`)}catch(e){return toast(e.message)}
+  $('#modal').innerHTML=`<div class="sheet" id="sh"><div role="dialog" aria-label="我的訂單"><h2 style="margin:0 0 10px;font-size:22px">我在這家的訂單</h2>
+    ${list.map(o=>`<a href="/o/${esc(o.token)}" class="box" style="display:block;text-decoration:none"><div class="tot"><b>${esc(o.id)}</b><span>${esc(o.status)}</span></div><div class="tot"><span class="mute">${new Date(o.created_at).toLocaleDateString('zh-TW')}</span><span>${money(o.total)}</span></div></a>`).join('')||'<p class="mute">還沒有訂單</p>'}
+    <button class="dark" style="width:100%" id="cls">關閉</button></div></div>`;
+  $('#modal').onclick=e=>{if(e.target.id=='sh'||e.target.id=='cls')$('#modal').innerHTML=''};
+}
 function keep(){for(const k of ['sn','si','ad','mt','nm','ph','nt']){const e=$('#'+k);if(e)co[k]=e.value}}
 function openItem(id){
   const i=item(id);let sp=i.specs[0]||'',q=1;
@@ -101,6 +120,7 @@ function openItem(id){
 $('#app').addEventListener('click',e=>{
   const b=e.target.closest('button');if(!b)return;
   if(b.dataset.open)openItem(b.dataset.open);
+  if(b.hasAttribute('data-myorders'))myOrders();
   if(b.dataset.view){keep();view=b.dataset.view;scrollTo(0,0);render()}
   if(b.dataset.q){keep();const x=cart[b.dataset.q];x.qty=Math.max(1,Math.min(99,x.qty+ +b.dataset.d));save();render()}
   if(b.dataset.rm){keep();cart.splice(b.dataset.rm,1);save();render()}

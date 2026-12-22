@@ -30,6 +30,7 @@ function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('on');clea
 const token=location.pathname.split('/').pop();
 async function load(){
   const r=await fetch('/api/order/'+token),o=await r.json();
+  if(r.status==401&&o.need_login){$('#app').innerHTML=`<div class="box" style="text-align:center;margin-top:20vh"><h1>查看訂單</h1><p class="mute">請用下單時的 LINE 帳號登入。</p><a href="/auth/line?back=${encodeURIComponent(location.pathname)}" class="linebtn" style="display:grid;place-items:center;min-height:52px;border-radius:12px;text-decoration:none;font-size:18px">用 LINE 登入</a></div>`;return}
   if(!r.ok){$('#app').innerHTML=`<p>${esc(o.error||'找不到訂單')}</p>`;return}
   const si=o.flow.indexOf(o.status),b=o.bank;
   $('#app').innerHTML=`<div class="save">請把這個網頁加入書籤或截圖保存，之後可以用它查詢出貨進度。</div>
