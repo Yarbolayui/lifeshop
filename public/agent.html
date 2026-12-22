@@ -170,7 +170,8 @@ async function render(){
       <div class="row wrap" style="justify-content:space-between"><b style="font-size:17px">${esc(o.id)}</b><div class="row">${stb(o.status)}${payBadge(o)}</div></div>
       <div class="mute">${fmt(o.created_at)}｜${esc(o.delivery_label)}｜${esc(o.pay_label)}${mine?'':`｜賣家 ${esc(o.seller_level)} ${esc(o.seller)}`}</div>
       <div class="og">
-        <div><span class="mute">收件人</span><b>${esc(o.name)}</b> <a href="tel:${esc(o.phone)}">${esc(o.phone)}</a>${o.line_name?`<span class="mute">（LINE：${esc(o.line_name)}）</span>`:''}</div>
+        <div><span class="mute">收件人</span><b>${esc(o.name)}</b> <a href="tel:${esc(o.phone)}">${esc(o.phone)}</a></div>
+        ${o.line_name?`<div><span class="mute">LINE 帳號</span>${esc(o.line_name)}</div>`:''}
         <div><span class="mute">${o.delivery=='cvs'?'7-11 門市':o.delivery=='home'?'地址':'面交地點'}</span>${o.delivery=='cvs'?`${esc(o.store_name)}門市（${esc(o.store_id)}）`:o.delivery=='home'?esc(o.address):esc(o.meet)}</div>
         <div><span class="mute">商品</span>${o.items.map(x=>`${esc(x.title)}${x.spec?'('+esc(x.spec)+')':''} ×${x.qty}`).join('、')}</div>
         <div><span class="mute">金額</span><b>${money(o.total)}</b>（含運 ${money(o.ship_fee)}）</div>
